@@ -408,6 +408,17 @@ function postReply(seat, r, reason) {
   }
   const msg = addMessage({ from: seat.id, kind: reason === 'briefing' ? 'ack' : 'msg', text: clean || r.text, raw: r.text, tags, attachments: r.images });
   if (reason !== 'briefing') seat.turns = (seat.turns || 0) + 1;
+  // Circuit breaker: the same reply twice in a row means the seat is looping. Stop the chain it would start.
+  if (reason !== 'briefing') {
+    const sig = (msg.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    seat.repeats = sig && sig === seat.lastReplySig ? (seat.repeats || 0) + 1 : 0;
+    seat.lastReplySig = sig;
+    if (seat.repeats >= 1) {
+      msg.repeat = true;
+      dlog(seat, 'loop-breaker', { repeats: seat.repeats + 1 });
+      system(`${seat.name} repeated its previous reply, so the back-and-forth was stopped. The chair has the floor.`, { private: true, kind: 'error' });
+    }
+  }
   if (r.images?.length && reason !== 'briefing') { flashTool('board'); if (toolTab === 'board') renderTools(); }
   const words = countWords(msg.text);
   if (reason !== 'briefing' && words > SUMMARY_THRESHOLD) { msg.long = true; save(); queueSummary(msg); }
@@ -489,6 +500,7 @@ async function followMentions(msgs) {
   const queue = [...msgs];
   while (queue.length && crossCount < (M.settings.crossCap ?? 3) && myEpoch === epoch) {
     const m = queue.shift();
+    if (m.repeat) continue; // a looping reply does not get to call on anyone
     const { ids } = mentionsIn(m.text);
     const idx = M.transcript.indexOf(m);
     for (const id of ids) {

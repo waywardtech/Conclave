@@ -23,6 +23,7 @@ export function mockHtml(site) {
   if(fi) fi.addEventListener('change',()=>{files=[...fi.files].map(f=>f.name);});
   ed.addEventListener('input',()=>{const b=document.querySelector('#btnSlot button'); if(SITE!=='gemini') b.disabled=!ed.innerText.trim();});
   function reply(text){
+    if(window.__loop) return 'I agree with @'+window.__loop+', as I said before.'; // LOOP: same reply every time, calling on the other seat
     if(text.includes('summary request')) return '- Point one from the reply\\n- Point two with a decision\\n- Ask: choose the scope';
     if(text.includes('adjourning')) return 'Pickup: my position is '+myName+' favours focus. Still owe: the costing. Next question: what is the deadline?';
     if(text.includes('ASSETTEST')) return 'Here is the outline. [[ASSET: Chapter 1 outline]]\\n\\n- Scene one\\n- Scene two';

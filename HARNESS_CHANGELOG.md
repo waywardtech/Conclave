@@ -16,3 +16,14 @@ Invariants the turn engine holds. Each one has a test that fails without it.
 
 **Test:** `test/e2e-hang.mjs`. One chat hangs during convene.
 **Before:** convene never finished (test timed out at 240 s). **After:** convene finishes in about 78 s with test limits, reports "2 of 3 present", and the meeting keeps working.
+
+## Cycle 2: a repeated reply breaks the loop
+**Stall vector:** two participants bouncing the same reply back and forth. The only limit was the exchange cap, so a loop always ran to the cap.
+
+**Guardrails:**
+- `meeting.js`: each reply is reduced to a signature (lowercase, letters and digits only). The same signature twice in a row from one seat trips the breaker. That reply cannot call on anyone, the room posts a notice, and `loop-breaker` is logged.
+- `lib/protocol.js`: the seat's next prompt says it repeated itself and must add something new or pass.
+- The breaker resets as soon as the seat gives a different reply.
+
+**Test:** `test/e2e-loop.mjs`. Two chats give the same reply every time, each calling on the other, with the cap set to 10.
+**Before:** 11 identical replies (ran to the cap). **After:** 3, then the chair has the floor, and the seat recovers on its next turn.
