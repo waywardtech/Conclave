@@ -1,0 +1,32 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import fs from 'node:fs';
+import { mockHtml } from './mock.js';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const EXT = path.resolve(import.meta.dirname, '..');
+const userDir = fs.mkdtempSync('/tmp/claude-0/conclave-dbg-');
+const ctx = await chromium.launchPersistentContext(userDir, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`], viewport: { width: 1440, height: 900 } });
+for (const [host, site] of [['chatgpt.com', 'chatgpt'], ['claude.ai', 'claude'], ['gemini.google.com', 'gemini']]) await ctx.route(`https://${host}/**`, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: mockHtml(site) }));
+let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker');
+const extId = sw.url().split('/')[2];
+for (const u of ['https://chatgpt.com/', 'https://claude.ai/new', 'https://gemini.google.com/app']) await (await ctx.newPage()).goto(u);
+const setup = await ctx.newPage();
+setup.on('pageerror', (e) => console.log('SETUP ERR', e.message));
+setup.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('SETUP', m.type(), m.text()); });
+await setup.goto(`chrome-extension://${extId}/setup.html`);
+await setup.waitForSelector('.seat .seat-status.ok', { timeout: 20000 });
+await setup.click('[data-tpl="final-draft"]');
+await setup.click('#convene');
+await setup.waitForURL(/meeting\.html/);
+setup.on('pageerror', (e) => console.log('MEET ERR', e.message));
+setup.on('console', (m) => { if (m.type() === 'error') console.log('MEET', m.text()); });
+await new Promise((r) => setTimeout(r, 25000));
+console.log('feed:', (await setup.$eval('#feed', (e) => e.innerText)).slice(0, 400));
+console.log('activity:', await setup.$eval('#activity', (e) => e.innerText));
+for (const pg of ctx.pages()) {
+  if (!pg.url().includes('claude.ai')) continue;
+  console.log('CLAUDE composer len', await pg.$eval('[contenteditable]', (e) => e.innerText.length).catch((e) => 'ERR ' + e.message));
+  console.log('CLAUDE btn', await pg.$eval('#btnSlot button', (b) => ({ disabled: b.disabled, text: b.textContent })).catch((e) => 'ERR ' + e.message));
+  console.log('CLAUDE user msgs', await pg.$$eval('.user', (els) => els.length));
+}
+await ctx.close();
