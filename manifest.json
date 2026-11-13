@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Conclave \u2014 AI Panel Harness",
   "short_name": "Conclave",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Convene your open ChatGPT, Claude and Gemini tabs into one chaired meeting: roles, rules of engagement, shared assets, lists and votes.",
   "action": {
     "default_title": "Convene a meeting",

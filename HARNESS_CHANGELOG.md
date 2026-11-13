@@ -27,3 +27,22 @@ Invariants the turn engine holds. Each one has a test that fails without it.
 
 **Test:** `test/e2e-loop.mjs`. Two chats give the same reply every time, each calling on the other, with the cap set to 10.
 **Before:** 11 identical replies (ran to the cap). **After:** 3, then the chair has the floor, and the seat recovers on its next turn.
+
+## Cycle 3: prompts have a size ceiling
+**Stall vector:** the whiteboard had no size limit and is pasted into every prompt for every participant. One very long message could also crowd out the rest of a digest. Oversized prompts are slow to send and make chats stall or time out.
+
+**Guardrails:**
+- `lib/protocol.js`: the whiteboard is clipped to 2,000 characters per prompt (`BOARD_LIMIT`), and any single message inside a digest to 3,000 (`MESSAGE_LIMIT`), each with a visible note. The existing 16,000-character digest limit still keeps the newest messages.
+- `meeting.js`: a whiteboard update over 4,000 characters is trimmed when stored.
+
+**Test:** `test/unit-digest.mjs`. 62 messages, one of 54,000 characters, and an 81,000-character whiteboard.
+**Before:** a 97,295-character prompt. **After:** 18,311 characters, with the newest message and the reply instruction intact.
+
+## Invariants
+1. No wait in the turn engine is unbounded: send, busy chat, reply, briefing.
+2. An abandoned turn ends in a visible error with Retry, is logged, and never blocks other seats.
+3. A seat is "briefed" only after it answers.
+4. The same reply twice in a row from one seat stops the chain it would start.
+5. A prompt never carries more than 2,000 characters of whiteboard, 3,000 of any one message, or 16,000 of transcript.
+
+Run everything with `bash test/run-all.sh`.

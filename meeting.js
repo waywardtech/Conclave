@@ -425,7 +425,7 @@ function postReply(seat, r, reason) {
   let hasAsset = false;
   for (const t of tags) {
     if (t.type === 'BOARD' && seat.facilitator && t.value) {
-      M.board = t.value; save();
+      M.board = t.value.length > 4000 ? t.value.slice(0, 4000) + ' […trimmed]' : t.value; save(); // a runaway board would bloat every prompt
       if (toolTab === 'board') renderTools();
       flashTool('board');
     }

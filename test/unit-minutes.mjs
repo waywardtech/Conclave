@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { parseMinutes, meetingFromMinutes, transcriptMarkdown } from '../lib/minutes.js';
 const dir = '/root/.claude/uploads/4a7434df-20ff-54b7-8380-95d338641c03/';
+if (!fs.existsSync(dir + '31e5ff13-final-draft-touchfire-minutes.md')) { console.log('SKIP sample minutes not present on this machine'); process.exit(0); }
 const md = fs.readFileSync(dir + '31e5ff13-final-draft-touchfire-minutes.md', 'utf8');
 const pj = JSON.parse(fs.readFileSync(dir + 'c185128f-final-draft-touchfire-pickups.json', 'utf8'));
 let n = 0; const uid = (p) => p + (++n);
