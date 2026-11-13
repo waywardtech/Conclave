@@ -131,6 +131,10 @@ function enqueue(seat, job) {
  *   skip     abandon this turn; the meeting moves on
  * -------------------------------------------------------------------------- */
 const STALL_MS = () => (M.settings.stallSec || 75) * 1000;
+// Guardrails. Defaults are the production values; prefs.tuning can override them (the tests use this).
+const TUNING = {};
+const tune = (k, d) => (TUNING[k] ?? d);
+const MAX_SEND_ATTEMPTS = 3;       // a send that fails this many times is abandoned, the meeting moves on
 const FORCE_MS = 20000; // reply text unchanged this long => accept it even if the page still says generating
 
 function seatCommand(seat, cmd) {
@@ -194,9 +198,14 @@ async function submitTo(seat, payload, turn) {
   // wait for any in-progress generation to finish (up to the stall window)
   let snap = await step({ type: 'snapshot' });
   const t0 = Date.now();
+  const busyLimit = tune('busyLimitMs', 60000);
   while (snap.generating) {
     if (turn.cmd) return null;
     if (Date.now() - t0 > STALL_MS()) stall(seat, turn, 'The chat is still writing an earlier reply.');
+    if (Date.now() - t0 > busyLimit) {
+      dlog(seat, 'send-abandoned', { reason: 'busy', waitedMs: Date.now() - t0 });
+      throw new Error('The chat kept showing "generating" and never freed up, so this send was abandoned.');
+    }
     await turnSleep(turn, 1000);
     snap = await step({ type: 'snapshot' });
   }
@@ -292,10 +301,11 @@ async function awaitReply(seat, baseline, turn, myEpoch) {
       if (!turn.nudged && M.settings.autoNudge !== false) { await wake(seat, turn).catch(() => {}); lastProgress = Date.now(); }
       pollMs = 3000;
     }
-    if (Date.now() - sentAt > (M.settings.timeoutSec || 300) * 1000 && !turn.timedOut) {
-      turn.timedOut = true;
-      stall(seat, turn, `No complete reply after ${M.settings.timeoutSec}s. Still watching; pick an action.`);
-      toast(`${seat.name} is stalled. Use Refresh, Retry or Skip on their card.`, true);
+    // Hard limit: past the reply time limit AND nothing has changed for a full stall window => give up.
+    // A reply that is still actively growing is never cut off.
+    const replyLimit = tune('replyLimitMs', (M.settings.timeoutSec || 300) * 1000);
+    if (Date.now() - sentAt > replyLimit && Date.now() - Math.max(stableSince, sentAt) > Math.min(STALL_MS(), replyLimit)) {
+      return { abandon: true, why: lastText ? 'The reply stopped part-way and never finished.' : 'No reply arrived within the time limit.' };
     }
   }
 }
@@ -325,20 +335,33 @@ async function exchange(seat, reason, ctx = {}) {
         baseline = await submitTo(seat, payload, turn);
         if (!baseline) continue; // a command arrived mid-send
       } catch (err) {
-        // sending failed: hold the turn open and wait for the chair (or a late auto-recovery)
+        // sending failed. Retry a few times with backoff; then give up and record why, so the meeting moves on
+        // and the card offers Retry. (Previously this waited on the chair indefinitely.)
+        turn.sendFailures = (turn.sendFailures || 0) + 1;
         stall(seat, turn, err.message);
         if (/closed/i.test(err.message)) setStatus(seat, 'stalled', { stallWhy: 'Tab closed. Use ⋯ → Reconnect, or Skip.' });
-        while (!turn.cmd && myEpoch === epoch) await turnSleep(turn, 5000);
+        if (turn.cmd === 'skip') return skipped(seat, turn);
+        if (myEpoch !== epoch) return skipped(seat, turn);
+        if (turn.sendFailures >= MAX_SEND_ATTEMPTS) {
+          dlog(seat, 'turn-abandoned', { attempts: turn.sendFailures, reason: err.message.slice(0, 200) });
+          setStatus(seat, 'error', { partial: '', stallWhy: null, error: `Gave up after ${turn.sendFailures} attempts: ${err.message}. Use Retry on this card.` });
+          return null;
+        }
+        await turnSleep(turn, 3000 * turn.sendFailures);
         if (turn.cmd === 'refresh' || turn.cmd === 'accept') { turn.cmd = null; await wake(seat, turn).catch(() => {}); }
         continue;
       }
       if (!['summarize', 'pickup'].includes(reason)) seat.cursor = Math.max(seat.cursor || 0, cursorAt);
-      seat.briefed = seat.briefed || reason === 'briefing';
       save();
       setStatus(seat, reason === 'briefing' ? 'briefing' : 'thinking', { stallWhy: null });
       const res = await awaitReply(seat, baseline, turn, myEpoch);
       if (res.cmd === 'skip') return skipped(seat, turn);
       if (res.cmd === 'retry' || res.cmd === 'reload') continue;
+      if (res.abandon) {
+        dlog(seat, 'turn-abandoned', { reason: res.why, waitedMs: Date.now() - turn.startedAt });
+        setStatus(seat, 'error', { partial: '', stallWhy: null, error: `${res.why} Use Retry, or Fetch latest reply if it finished late.` });
+        return null;
+      }
       const st = res.st;
       const images = [];
       for (const src of (st.images || []).slice(0, 2)) {
@@ -346,6 +369,7 @@ async function exchange(seat, reason, ctx = {}) {
         if (r?.ok) images.push({ name: `${seat.name}-image-${images.length + 1}.${(r.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, type: r.type, size: r.size, dataUrl: r.dataUrl });
       }
       setStatus(seat, 'idle', { partial: '', stallWhy: null, error: null });
+      if (reason === 'briefing') { seat.briefed = true; save(); } // briefed means it answered, not just that we sent
       dlog(seat, 'reply-complete', { words: countWords(st.text), images: images.length, reason });
       return { text: st.text, images };
     }
@@ -1272,7 +1296,7 @@ function capFiles(files) {
 /** Brief one seat, retrying a few times. Used one seat at a time so no two uploads compete. */
 async function briefSeat(seat) {
   if (!(await prepareSeat(seat))) return false;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) { // each speak() already retries MAX_SEND_ATTEMPTS times
     if (await speak(seat, 'briefing')) return true;
     if (rt[seat.id]?.status === 'offline') return false;
     await sleep(4000);
@@ -1722,6 +1746,7 @@ async function boot() {
   if (!M) { document.body.innerHTML = '<div class="fatal"><h2>Meeting not found</h2><p><a href="setup.html">Set up a new meeting</a></p></div>'; return; }
   const prefs = await store.getPrefs();
   driveOn = !!prefs.driveConnected;
+  Object.assign(TUNING, prefs.tuning || {});
   if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
   M.seats.forEach((s) => { rt[s.id] = { status: 'idle', partial: '', chain: Promise.resolve() }; });
   renderHeader(); renderRoster(); renderFeed(); renderTools(); renderActivity();

@@ -44,7 +44,7 @@ export function mockHtml(site) {
     ed.innerHTML=''; ed.dispatchEvent(new Event('input'));
     const slot=document.getElementById('btnSlot');
     const stop={chatgpt:'<button type="button" data-testid="stop-button">Stop</button>',claude:'<button type="button" aria-label="Stop response">Stop</button>',gemini:'<button type="button" class="send-button stop" aria-label="Stop response">Stop</button>'}[SITE];
-    const sendHtml=slot.innerHTML; slot.innerHTML=stop;
+    const sendHtml=slot.innerHTML; slot.innerHTML=stop; if(window.__hang) return; // HANG: stuck 'generating', never finishes
     const r=document.createElement('div'); let body;
     if(SITE==='chatgpt'){ r.setAttribute('data-message-author-role','assistant'); body=document.createElement('div'); body.className='markdown'; r.appendChild(body);}
     if(SITE==='claude'){ r.setAttribute('data-is-streaming','true'); body=document.createElement('div'); body.className='font-claude-response'; r.appendChild(body);}

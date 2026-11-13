@@ -39,6 +39,7 @@ await mt.waitForFunction(() => document.body.innerText.includes('called to order
 const feed = await mt.$eval('#feed', (el) => el.innerText);
 check('all three participants are present after convene', /3 of 3 present/.test(feed), feed.match(/\d of \d present/)?.[0] || '');
 check('the second file is skipped with a notice', /Too large to attach/.test(feed) && /draft-b\.pdf/.test(feed));
+await sleep(1200); // saves are debounced
 const seatsBriefed = await mt.evaluate(async () => { const r = await chrome.storage.local.get(null); const k = Object.keys(r).find((x) => x.startsWith('meeting:')); return r[k].seats.map((s) => !!s.briefed); });
 check('each seat is marked briefed', seatsBriefed.every(Boolean), JSON.stringify(seatsBriefed));
 

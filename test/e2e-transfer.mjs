@@ -70,7 +70,7 @@ await setupB.click('[data-resume] >> nth=0');
 await setupB.waitForURL(/meeting\.html.*convene=1/, { timeout: 15000 });
 const mtB = setupB;
 mtB.on('pageerror', (e) => errors.push('meetingB: ' + e.message));
-await mtB.waitForFunction(() => document.body.innerText.includes('called to order'), null, { timeout: 120000 });
+await mtB.waitForFunction(() => (document.querySelector('#feed')?.innerText.match(/called to order/g) || []).length >= 2, null, { timeout: 180000 });
 const offline = await mtB.$$eval('.seat.st-offline', (els) => els.length);
 check('resumed seats reattach to the open chats', offline === 0, `offline seats=${offline}`);
 const claude = B.ctx.pages().find((p) => p.url().includes('claude.ai'));
