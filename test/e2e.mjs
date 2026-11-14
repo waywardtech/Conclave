@@ -2,13 +2,14 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { mockHtml } from './mock.js';
 
 const EXT = path.resolve(import.meta.dirname, '..');
 const OUT = process.env.OUT || path.join(import.meta.dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const userDir = fs.mkdtempSync('/tmp/claude-0/conclave-prof-');
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-prof-'));
 
 const ctx = await chromium.launchPersistentContext(userDir, {
   channel: 'chromium', headless: true,

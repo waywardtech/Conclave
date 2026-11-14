@@ -3,10 +3,11 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { mockHtml } from './mock.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const EXT = path.resolve(import.meta.dirname, '..');
-const dir = '/root/.claude/uploads/4a7434df-20ff-54b7-8380-95d338641c03/';
+const dir = (process.env.CONCLAVE_SAMPLES || './samples').replace(/\/?$/, '/'); // folder with sample minutes + pickups; tests skip when absent
 const mdPath = dir + '31e5ff13-final-draft-touchfire-minutes.md';
 const pjPath = dir + 'c185128f-final-draft-touchfire-pickups.json';
 if (!fs.existsSync(mdPath)) { console.log('SKIP minutes file not present'); process.exit(0); }
@@ -14,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
 const check = (label, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${detail ? ' · ' + detail : ''}`); if (!ok) errors.push(label); };
 
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync('/tmp/claude-0/conclave-rebuild-'), {
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-rebuild-')), {
   channel: 'chromium', headless: true, args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`], viewport: { width: 1440, height: 900 },
 });
 ctx.on('dialog', (d) => d.accept());

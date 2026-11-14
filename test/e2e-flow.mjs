@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { mockHtml } from './mock.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -10,7 +11,7 @@ const EXT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(import.meta.dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const userDir = fs.mkdtempSync('/tmp/claude-0/conclave-flow-');
+const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-flow-'));
 const errors = [];
 const check = (label, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${detail ? ' · ' + detail : ''}`); if (!ok) errors.push(label); };
 

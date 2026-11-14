@@ -4,7 +4,7 @@ Conclave turns your open **ChatGPT, Claude and Gemini** tabs into one meeting th
 
 ## Install (unpacked)
 1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and select this folder (or unzip `conclave.zip` and select the result).
+2. Click **Load unpacked** and select this folder (or unzip a release zip and select the `conclave` folder inside).
 3. Open and sign in to the AI chats you want at the table. Several tabs from the same service are fine, and each becomes its own participant.
 4. Click the Conclave toolbar icon.
 
@@ -82,4 +82,10 @@ Per-attendee controls (on the card, in the live bubble, and in the ⋯ menu):
 - Use responsibly and within each service's terms; you're automating your own logged-in sessions.
 
 ## Tests
-`node test/e2e-flow.mjs` covers templates, the facilitator, summaries, adjourn and resume. `node test/e2e.mjs` loads the extension in Chromium against mock ChatGPT/Claude/Gemini pages (`test/mock.js`). It checks briefing with files, round replies, cross-talk, proposals, a secret vote and a call for hands.
+Run everything with `bash test/run-all.sh` (needs Node 22+ and Playwright with Chromium). Each suite prints one PASS or FAIL line, and logs go to the folder you pass as the first argument.
+
+- `test/unit-*.mjs`: pure logic (prompt size limits, Drive calls against a fake API, minutes parsing).
+- `test/e2e*.mjs`: the extension loaded in Chromium against mock ChatGPT, Claude and Gemini pages (`test/mock.js`). They cover the meeting flow, stalls and recovery, loops, large attachments, voice, tiles, dashboard, export/import and resume.
+- Two suites use sample minutes and pickups files. Point `CONCLAVE_SAMPLES` at a folder holding them; they are skipped when it's absent.
+
+See `HARNESS_CHANGELOG.md` for the anti-stall guardrails and the invariants the tests hold.

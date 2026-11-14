@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import { mockHtml } from './mock.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -50,7 +51,7 @@ const FAKE_SPEECH = `
   } });
 })();`;
 
-const ctx = await chromium.launchPersistentContext(fs.mkdtempSync('/tmp/claude-0/conclave-voice-'), {
+const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-voice-')), {
   channel: 'chromium', headless: true,
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   viewport: { width: 1440, height: 900 },
