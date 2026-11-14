@@ -1,2 +1,6 @@
 test/shots/
 *.zip
+
+# Google OAuth secrets never belong in the repo (the extension only needs the client ID)
+client_secret*.json
+*secret*.json
