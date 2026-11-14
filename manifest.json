@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Conclave \u2014 AI Panel Harness",
   "short_name": "Conclave",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "description": "Convene your open ChatGPT, Claude and Gemini tabs into one chaired meeting: roles, rules of engagement, shared assets, lists and votes.",
   "action": {
     "default_title": "Convene a meeting",
@@ -53,7 +53,7 @@
   ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3LbTVg7Rde0dsViSoMoZWPY/bnUTvluvwngklZ7rlp/063amRxRg57AwYl0vCy68EQS00ZQViPs2mMysyJ5BwC362EWqfvJhwYLDPLHjcL8BTxyh8F4KlVAdyv9D11SfIFdWfbLdfRzb0Of8EtOo/cycjwAa4T4h5DMReH4m/kOkCkSyh06RB/BJLJcDyP05y2JQLELHYWcQRJT+afJP30FC1Wf9HVtEt2tRCdq5yn9D+nO273y7iFWMBUqA2GCyYjhHaaxstNtm8i3V8r9BcnOw5conr3X27mkjMaj1obpQH//b7Lr2EmBgJT9wxMmtUgRjkb09c0kB8kU+meaIEwIDAQAB",
   "oauth2": {
-    "client_id": "1058132148130-vmubsn5samjnhrg3appluphkk7tnth4o.apps.googleusercontent.com",
+    "client_id": "1058132148130-qu06pgpnhakcjlhgoo41a8np56utllig.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/drive.file"
     ]
