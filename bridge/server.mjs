@@ -6,7 +6,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import os from 'node:os';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine } from './engine.mjs';
 import { checkProviders, providerList } from './providers.mjs';
@@ -83,16 +84,19 @@ async function api(req, res, url) {
   if (parts[0] === 'state' && method === 'GET') {
     return json(res, 200, { config: config.get(), drives: findDriveFolders(), providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null });
   }
+  if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: lanInfo() });
+  if (parts[0] === 'fs' && method === 'POST') return json(res, 200, browse(b));
   if (parts[0] === 'check' && method === 'POST') { health = await checkProviders(config.get()); return json(res, 200, health); }
   if (parts[0] === 'config' && method === 'POST') {
     if (b.dataDir) { try { fs.mkdirSync(b.dataDir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
     store.flush(engine.meetings.values());
     config.set(b);
+    if ('lanLobby' in b) setLanLobby(!!b.lanLobby);
     if (b.dataDir) for (const m of engine.meetings.values()) store.saveNow(m);
     return json(res, 200, config.get());
   }
   if (parts[0] === 'open-folder' && method === 'POST') {
-    const dir = config.get().dataDir;
+    const dir = (b.meeting && engine.get(b.meeting)?.workspace) || config.get().dataDir;
     const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
     try { spawn(cmd, [dir], { detached: true, stdio: 'ignore' }).unref(); } catch { /* no file manager */ }
     return json(res, 200, { ok: true });
@@ -164,6 +168,64 @@ async function api(req, res, url) {
   }
 }
 
+// ---- this PC's files: a folder picker for the project folder and materials (localhost only)
+function roots() {
+  if (process.platform !== 'win32') return ['/'];
+  const out = [];
+  for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { try { fs.statSync(`${l}:\\`); out.push(`${l}:\\`); } catch { /* no drive */ } }
+  return out;
+}
+function browse({ path: p, op = 'list', name, git }) {
+  if (op === 'mkdir') {
+    const dir = path.resolve(String(p || os.homedir()), String(name || '').replace(/[<>:"/\\|?*]+/g, '-').trim() || 'New project');
+    fs.mkdirSync(dir, { recursive: true });
+    let gitOk = false;
+    if (git && !fs.existsSync(path.join(dir, '.git'))) gitOk = spawnSync('git', ['init', '-q'], { cwd: dir, windowsHide: true }).status === 0;
+    return { path: dir, git: gitOk || fs.existsSync(path.join(dir, '.git')) };
+  }
+  if (!p) {
+    const home = os.homedir();
+    const quick = [['Home', home], ['Documents', path.join(home, 'Documents')], ['Desktop', path.join(home, 'Desktop')], ['Downloads', path.join(home, 'Downloads')], ...findDriveFolders().map((d) => ['Google Drive', d])]
+      .filter(([, d]) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+    return { path: '', parent: null, quick, dirs: roots().map((r) => ({ name: r, path: r })), files: [] };
+  }
+  const dir = path.resolve(String(p));
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw Object.assign(new Error(`Cannot open ${dir}: ${e.code || e.message}`), { status: 400 }); }
+  const visible = entries.filter((e) => !e.name.startsWith('.') && !/^(node_modules|\$Recycle\.Bin|System Volume Information)$/i.test(e.name));
+  const parent = path.dirname(dir) === dir ? '' : path.dirname(dir);
+  return {
+    path: dir, parent, git: fs.existsSync(path.join(dir, '.git')),
+    dirs: visible.filter((e) => e.isDirectory()).map((e) => ({ name: e.name, path: path.join(dir, e.name) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 500),
+    files: visible.filter((e) => e.isFile()).map((e) => { let size = 0; try { size = fs.statSync(path.join(dir, e.name)).size; } catch { /* unreadable */ } return { name: e.name, path: path.join(dir, e.name), size }; }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 1000),
+  };
+}
+
+// ---- optional read-only lobby on the home network (off unless the chair turns it on)
+let lanServer = null;
+const lanPort = () => port + 1;
+function lanAddress() {
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) return a.address;
+  return null;
+}
+function lanInfo() { const ip = lanAddress(); return { on: !!lanServer, url: lanServer && ip ? `http://${ip}:${lanPort()}/` : null }; }
+function setLanLobby(on) {
+  if (!on) { lanServer?.close(); lanServer = null; return; }
+  if (lanServer) return;
+  const pub = path.join(here, 'public');
+  lanServer = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
+    if (u.pathname === '/api/lobby') return json(res, 200, { meetings: engine.lobby(), lan: { on: true, readonly: true } });
+    const file = { '/': 'lobby.html', '/lobby.html': 'lobby.html', '/app.css': 'app.css', '/lobby.js': 'lobby.js' }[u.pathname];
+    if (!file) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'text/plain', 'cache-control': 'no-cache' });
+    res.end(fs.readFileSync(path.join(pub, file)));
+  });
+  lanServer.on('error', (e) => { console.error(`  Network lobby could not start: ${e.message}`); lanServer = null; });
+  lanServer.listen(lanPort(), '0.0.0.0', () => console.log(`  Read-only lobby on your network: ${lanInfo().url || `port ${lanPort()}`}`));
+}
+
 const server = http.createServer(async (req, res) => {
   // Refuse any other Host name (protects against DNS-rebinding pages reaching this server).
   if (!HOSTS.has(req.headers.host || '')) { res.writeHead(403); return res.end('Forbidden host'); }
@@ -186,6 +248,7 @@ server.listen(port, '127.0.0.1', () => {
     const cmd = process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', link]] : process.platform === 'darwin' ? ['open', [link]] : ['xdg-open', [link]];
     try { spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* open it by hand */ }
   }
+  if (config.get().lanLobby) setLanLobby(true);
   checkProviders(config.get()).then((h) => {
     health = h;
     for (const [id, r] of Object.entries(h)) if (id !== 'demo') console.log(`  ${r.ok ? '✓' : '✗'} ${id}: ${r.ok ? r.version : r.error}`);

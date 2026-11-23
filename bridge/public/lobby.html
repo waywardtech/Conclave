@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conclave Lobby</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    body { display: block; }
+    .lobby { max-width: 1300px; margin: 0 auto; padding: 16px; }
+    .lhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .lhead h1 { font-size: 20px; margin: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+    .lc { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .lc.working { border-color: var(--accent); }
+    .lc h2 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+    .lc h2 a { color: var(--text); text-decoration: none; }
+    .lc .meta { font-size: 12px; color: var(--muted); }
+    .lc .phase { font-size: 13px; }
+    .lc .bigbar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+    .lc .bigbar i { display: block; height: 100%; background: var(--accent); transition: width .6s; }
+    .lc .row2 { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 8px; }
+    .lc .status { font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 6px 9px; }
+    .dots { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+    .dot { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+    .dot i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .dot.thinking i { background: var(--accent); animation: pulse 1s infinite; }
+    .dot.error i { background: var(--err); }
+    .dot.idle i { background: var(--ok); }
+    @keyframes pulse { 50% { opacity: .3; } }
+    .decision { font-size: 12px; }
+    .smoke { font-size: 13px; font-weight: 600; }
+    .assets { font-size: 12px; margin: 0; padding-left: 18px; color: var(--muted); }
+    .lan { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+    .lan input { width: auto; }
+    .empty { color: var(--muted); padding: 40px; text-align: center; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><span class="dot"></span>Conclave</a>
+    <span class="grow"></span>
+    <span id="lan" class="lan"></span>
+  </header>
+  <div class="lobby">
+    <div class="lhead"><h1>Lobby</h1><span class="muted" id="sum"></span></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <script type="module" src="lobby.js"></script>
+</body>
+</html>

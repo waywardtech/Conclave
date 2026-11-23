@@ -61,6 +61,54 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
   - **Resume** continues the same meeting with its whole history. Nothing is lost between sessions.
 - **Import:** brings in a Conclave 1 export (`.conclave.json`), or minutes `.md` together with the pickups `.json`. ChatGPT seats become Codex seats.
 
+## Formats
+
+The home screen groups the formats. Click a card for a fast start: its template if it has one, otherwise
+its roles, agenda, time box and voting rule applied to your seats.
+
+- **Hackathons and build teams:**
+  - Game Jam, including the *AI ant farm* fast start.
+  - Robotics Hackathon.
+  - Enterprise Delivery Hackathon, a one-day build.
+  - AI Agents Hackathon.
+  - Skunkworks, including the *drone launch assembly* fast start.
+  - Sprint Planning, Creative War Room and Writers' Room.
+  - These seats can **build**, and each format has a time box.
+- **Councils and committees:**
+  - Technical Recommendation Council, Papal Conclave (two-thirds, with black or white smoke), Ethics Review Committee, Editorial Board and Investment Committee.
+  - Security Council, Standards Working Group, Board of Directors, Supreme Court, Star Council, Senate Hearing and Red Team.
+- **Debate and decide**, and **Talk it through:** the original styles.
+- **Blank:** no preset rules, roles or agenda. You write the rules of engagement.
+
+## Project folder and build seats
+
+Pick a **project folder on this PC** when you set up a meeting. **New folder here…** in the picker can also
+start it as a git repository.
+
+- **Where seats work:** every seat runs inside that folder, so it can read the drafts, code, art and specs you keep there.
+- **What building means:** seats marked **Can build** create and edit files in the folder.
+  - Claude Code accepts edits only and can't run shell commands.
+  - Codex works in its workspace-write sandbox.
+  - Gemini CLI auto-accepts edits.
+  - Nothing outside the folder is touched.
+- **Materials:** **Add files from this PC…** copies files into `<project>/materials` so every seat can open them.
+- **Checkpoints:** if the folder is a git repository, Conclave commits a checkpoint after every build turn, so any change can be undone.
+- **Time limit:** build turns have their own limit, 20 minutes by default.
+
+## Lobby
+
+Click **Lobby** (http://localhost:4317/lobby.html) to see every conclave at a glance without entering the
+room. Each card shows:
+- the current agenda item;
+- a progress bar, from the facilitator's `[[PROGRESS]]` tag or from the agenda;
+- the time left on the time box, or an estimate;
+- the facilitator's `[[STATUS]]` line and the last decision (the smoke, for a papal conclave);
+- who is working right now, the latest assets and the build checkpoints.
+
+**Show this lobby on my home network** serves a read-only copy on port 4318, so you can check from your
+phone. It shows titles, status and asset names, but no conversation, and it accepts no actions. Windows
+asks once to allow it through the firewall.
+
 ## How it works
 
 ```

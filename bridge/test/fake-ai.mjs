@@ -19,7 +19,8 @@ process.stdin.on('end', () => {
   let text;
   if (/HANGTEST/.test(lastChair) && kind === 'gemini') { setInterval(() => {}, 1000); return; }
   if (/FAILTEST/.test(lastChair) && kind === 'codex') { console.error('Error: usage limit reached for your plan'); process.exit(1); }
-  if (/## 🗳 BALLOT/.test(prompt)) text = `${name} backs the first option on balance. [[VOTE: 1]]`;
+  const build = args.includes('acceptEdits') || args.includes('workspace-write') || args.includes('auto_edit');
+  if (/## 🗳 BALLOT/.test(prompt)) text = /SPLIT/.test(prompt) ? `${name} votes by conscience. [[VOTE: ${(name.length % 2) + 1}]]` : `${name} backs the first option on balance. [[VOTE: 1]]`;
   else if (/write your pickup note/i.test(prompt)) text = `Pickup: ${name} owes the outline; next question is the deadline.`;
   else if (/summary request/.test(prompt)) text = '- Point one\n- Point two\nAsks the group: pick a direction.';
   else if (/called the meeting to order/.test(turn)) text = `${name}, present.`;
@@ -28,6 +29,8 @@ process.stdin.on('end', () => {
   else {
     text = `${name} (${kind}) here: my take on "${lastChair.slice(0, 50)}". [[PROPOSE: idea from ${name}]]`;
     if (/Facilitator: end your reply/.test(turn)) text += `\n[[BOARD: Item 1 open. Positions noted by ${name}.]]`;
+    if (/Facilitator: end your reply/.test(turn) && /Keep the outside world informed/.test(prompt)) text += ' [[STATUS: Core loop playable, ants forage]] [[PROGRESS: 40]] [[NEXT]]';
+    if (build && /Turn: build|BUILDTEST/.test(prompt)) { const f = `${name.replace(/\W+/g, '_')}.txt`; fs.writeFileSync(f, `built by ${name} via ${kind}\n`); text += ` Built ${f}. [[ASSET: ${f}]]`; }
     if (/MOTIONTEST/.test(lastChair)) text += ' [[MOTION: Adopt plan A]]';
   }
   if (kind === 'claude') process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: text, session_id: 'x' }));

@@ -16,10 +16,12 @@ export const PROVIDERS = {
     id: 'claude', name: 'Claude', app: 'Claude Code', cmd: 'claude', color: '#d97757',
     install: 'npm install -g @anthropic-ai/claude-code   then run: claude   (sign in once)',
     // lean = only long-standing flags, used if this version of the app rejects a newer one
-    args: ({ model, lean }) => [
+    // build = may create and edit files in its working directory (the project folder); never shell
+    args: ({ model, lean, build }) => [
       '-p', '--output-format', 'json',
       ...(lean ? [] : ['--safe-mode', '--strict-mcp-config']),
-      '--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch',
+      ...(build ? ['--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash', 'WebFetch', 'WebSearch']
+        : ['--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch']),
       ...(model ? ['--model', model] : []),
     ],
     parse(res) {
@@ -39,8 +41,8 @@ export const PROVIDERS = {
   codex: {
     id: 'codex', name: 'ChatGPT', app: 'Codex', cmd: 'codex', color: '#10a37f',
     install: 'npm install -g @openai/codex   then run: codex   (sign in with ChatGPT once)',
-    args: ({ model, outFile, lean }) => [
-      'exec', '--sandbox', 'read-only', '--skip-git-repo-check', ...(lean ? [] : ['--color', 'never']),
+    args: ({ model, outFile, lean, build }) => [
+      'exec', '--sandbox', build ? 'workspace-write' : 'read-only', '--skip-git-repo-check', ...(lean ? [] : ['--color', 'never']),
       '--output-last-message', outFile,
       ...(model ? ['-m', model] : []),
       '-',
@@ -56,7 +58,7 @@ export const PROVIDERS = {
   gemini: {
     id: 'gemini', name: 'Gemini', app: 'Gemini CLI', cmd: 'gemini', color: '#4f8ef7',
     install: 'npm install -g @google/gemini-cli   then run: gemini   (sign in with Google once)',
-    args: ({ model }) => [...(model ? ['-m', model] : [])],
+    args: ({ model, lean, build }) => [...(build && !lean ? ['--approval-mode', 'auto_edit'] : []), ...(model ? ['-m', model] : [])],
     parse(res) {
       const text = res.stdout
         .split(/\r?\n/)
@@ -101,7 +103,7 @@ export async function checkProviders(config = {}) {
  * Ask one provider one prompt.
  * Resolves {ok, text} or {ok:false, error, kind}; kind is 'missing' | 'timeout' | 'cancelled' | 'failed'.
  */
-export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, config = {}, demo }) {
+export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, config = {}, demo, build = false }) {
   if (provider === 'demo') return demo ? demo(prompt, signal) : { ok: true, text: 'Demo seat here. [[PASS]]' };
   const p = PROVIDERS[provider];
   if (!p) return { ok: false, kind: 'failed', error: `Unknown provider "${provider}"` };
@@ -110,7 +112,7 @@ export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, con
   if (!bin) return { ok: false, kind: 'missing', error: `${p.app} was not found on this computer. Install: ${p.install}` };
   const outFile = p.usesOutFile ? tmpFile(provider) : null;
   fs.mkdirSync(cwd, { recursive: true });
-  const run = (lean) => runCli({ bin, args: [...p.args({ model: model || pcfg.model, outFile, lean }), ...(pcfg.extraArgs || [])], input: prompt, cwd, timeoutMs, signal });
+  const run = (lean) => runCli({ bin, args: [...p.args({ model: model || pcfg.model, outFile, lean, build }), ...(pcfg.extraArgs || [])], input: prompt, cwd, timeoutMs, signal });
   let res = await run(!!LEAN[provider]);
   if (res.code !== 0 && !LEAN[provider] && UNKNOWN_FLAG.test(res.stderr + res.stdout)) { LEAN[provider] = true; res = await run(true); }
   try {

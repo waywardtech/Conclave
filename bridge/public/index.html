@@ -10,6 +10,7 @@
 <body>
   <header class="top">
     <a class="brand" href="#/"><span class="dot"></span>Conclave</a>
+    <a href="/lobby.html" class="lobby-link" title="Where every conclave stands">Lobby</a>
     <div id="topExtra" class="grow"></div>
   </header>
   <main id="app"></main>
@@ -23,9 +24,24 @@ No</textarea></label>
         <label>Method<select name="method"><option value="single">One choice</option><option value="approval">Approval (any number)</option><option value="ranked">Ranked (Borda)</option></select></label>
         <label>Ballot<select name="visibility"><option value="open">Open: revealed together</option><option value="roll">Roll call: one by one</option><option value="secret">Secret: tally only</option></select></label>
       </div>
+      <label>Needed to carry<select name="threshold"><option value="0">Most votes (plurality)</option><option value="0.5">More than half</option><option value="0.667">Two-thirds</option></select></label>
       <input type="hidden" name="motionId">
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Open ballot</button></menu>
     </form>
+  </dialog>
+  <dialog id="fsDlg">
+    <div class="dlg fs">
+      <h3 id="fsTitle">Choose a folder</h3>
+      <div class="fs-path"><button class="small" id="fsUp" title="Up">↑</button><input id="fsPath" placeholder="Type a path and press Enter"></div>
+      <div id="fsQuick" class="chips"></div>
+      <ul id="fsList" class="fs-list"></ul>
+      <menu>
+        <button id="fsNew" class="small" type="button">New folder here…</button>
+        <span class="grow"></span>
+        <button id="fsCancel" type="button">Cancel</button>
+        <button id="fsOk" class="primary" type="button">Use this folder</button>
+      </menu>
+    </div>
   </dialog>
   <div id="toast" class="toast hidden"></div>
   <script type="module" src="app.js"></script>

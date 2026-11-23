@@ -43,15 +43,16 @@ export class Config {
     this.file = configPath();
     let data = {};
     try { data = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { /* first run */ }
-    this.data = { port: 4317, timeoutSec: 240, providers: {}, ...data };
+    this.data = { port: 4317, timeoutSec: 240, buildTimeoutSec: 1200, providers: {}, lanLobby: false, ...data };
     if (process.env.CONCLAVE_DATA) this.data.dataDir = process.env.CONCLAVE_DATA;
     if (!this.data.dataDir) { this.data.dataDir = defaultDataDir(); this.write(); }
   }
   get() { return this.data; }
   set(patch) {
-    const allowed = ['dataDir', 'timeoutSec', 'providers', 'chairName'];
+    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby'];
     for (const k of allowed) if (k in patch) this.data[k] = patch[k];
     this.data.timeoutSec = Math.max(30, Math.min(1800, Number(this.data.timeoutSec) || 240));
+    this.data.buildTimeoutSec = Math.max(60, Math.min(7200, Number(this.data.buildTimeoutSec) || 1200));
     this.write();
     return this.data;
   }

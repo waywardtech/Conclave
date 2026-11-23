@@ -2,11 +2,16 @@
 // pages to scrape: every turn is one call to an AI app's command-line program that carries the
 // briefing, the meeting so far and what is asked now, and returns one answer or one clear error.
 import path from 'node:path';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, SUMMARY_THRESHOLD } from '../lib/protocol.js';
 import { getStyle, STYLES } from '../lib/styles.js';
 import { getPersona } from '../lib/personas.js';
 import { ask, PROVIDERS } from './providers.mjs';
 import { minutesMarkdown } from './minutes.mjs';
+
+const TEXT_EXT = /\.(txt|md|markdown|csv|json|html?|xml|ya?ml|js|mjs|ts|tsx|jsx|py|cs|cpp|c|h|java|go|rs|gd|lua|ini|toml|log|rtf|tex|fountain)$/i;
+const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 
 const SUMMARY_WORDS = Math.max(SUMMARY_THRESHOLD, 150); // replies longer than this get key points from the facilitator
 const uid = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -20,7 +25,9 @@ const EXTRA_LEADS = {
 // ---------------------------------------------------------------- prompts
 
 function context(m, seat) {
-  const L = [buildBriefing(m, seat, { stateless: true }), '', '## The meeting so far'];
+  const L = [buildBriefing(m, seat, { stateless: true, workspace: m.workspace || null }), ''];
+  if (m.deadline) L.push(`⏱ Time box: ${m.deadline > Date.now() ? `${fmtDur(m.deadline - Date.now())} left of ${fmtDur(m.settings.timeBoxMin * 60000)}` : 'the deadline has passed: wrap up and ship what works'}.`, '');
+  L.push('## The meeting so far');
   if (m.board) { L.push('Whiteboard (from the facilitator):', String(m.board).slice(0, 2000), ''); }
   const msgs = m.transcript.filter((x) => !x.private && ['msg', 'system', 'pass', 'ballot'].includes(x.kind));
   L.push(msgs.length ? formatDigestLines(m, msgs) : '(The meeting has just opened. Nothing has been said yet.)');
@@ -92,6 +99,27 @@ export class Engine {
       seats: m.seats.map((s) => ({ name: s.name, provider: s.provider })), messages: m.transcript.filter((x) => x.kind === 'msg').length,
     }));
   }
+
+  /** What the lobby shows: where each meeting stands, without the conversation itself. */
+  lobby() {
+    const now = Date.now();
+    return [...this.meetings.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((m) => {
+      const total = m.agenda.length, done = m.agenda.filter((a) => a.done).length;
+      const progress = m.progress ?? (total ? Math.round((done / total) * 100) : null);
+      const current = m.agenda.find((a) => !a.done)?.text || (total ? 'All agenda items done' : null);
+      let eta = null;
+      if (m.deadline) eta = { kind: 'deadline', at: m.deadline, left: m.deadline - now };
+      else if (m.convenedAt && progress > 5 && progress < 100 && m.status === 'open') { const spent = now - m.convenedAt; eta = { kind: 'estimate', left: Math.round(spent * (100 - progress) / progress) }; }
+      const working = m.seats.filter((s) => s.status === 'thinking').map((s) => s.name);
+      return {
+        id: m.id, title: m.title, styleId: m.styleId, styleName: getStyle(m.styleId)?.name || '', icon: getStyle(m.styleId)?.icon || '', category: getStyle(m.styleId)?.category || '', status: m.status, updatedAt: m.updatedAt, convenedAt: m.convenedAt || null,
+        phase: current, progress, agenda: { done, total }, statusLine: m.statusLine || '', eta, working,
+        seats: m.seats.filter((s) => !s.removed).map((s) => ({ name: s.name, role: s.role, provider: s.provider, status: s.muted ? 'muted' : s.status, build: !!s.build })),
+        assets: m.assets.slice(-5).reverse().map((a) => ({ title: a.title, from: m.seats.find((s) => s.id === a.from)?.name || '' })), assetCount: m.assets.length,
+        lastDecision: m.lastDecision || null, actionsOpen: m.actions.filter((a) => !a.done).length, checkpoints: m.checkpoints || 0, workspace: m.workspace ? path.basename(m.workspace) : null,
+      };
+    });
+  }
   get(id) { return this.meetings.get(id) || null; }
   need(id) { const m = this.get(id); if (!m) throw Object.assign(new Error('Meeting not found'), { status: 404 }); return m; }
 
@@ -122,6 +150,7 @@ export class Engine {
         specialization: s.specialization || persona?.specialization || '', persona: s.persona || persona?.persona || '',
         personaId: s.personaId || null, instructions: s.instructions || '', facilitator: !!s.facilitator,
         voice: s.voice || null, status: 'idle', turns: 0, repeats: 0, lastNorm: '', pickup: s.pickup || null,
+        build: s.build === undefined ? !!style.build : !!s.build,
       };
     });
     // names must be unique for @mentions
@@ -132,13 +161,50 @@ export class Engine {
       title: spec.title || 'Untitled meeting', objective: spec.objective || '', styleId: style.id,
       agenda: (Array.isArray(spec.agenda) ? spec.agenda : String(spec.agenda || '').split('\n')).map((t) => (typeof t === 'string' ? t.trim() : t.text)).filter(Boolean).map((text) => ({ id: uid('a'), text, done: false })),
       chair: { name: spec.chair?.name || 'Chair', title: spec.chair?.title || style.chairTitle || 'Chair' },
-      seats, docs: (spec.docs || []).filter((d) => d && (d.content || d.url)).map((d) => ({ id: uid('d'), kind: d.url ? 'link' : 'text', name: d.name || d.url || 'Document', content: d.content || '', url: d.url || '' })),
-      settings: { floor: spec.settings?.floor || style.floor || 'round', crossCap: Number(spec.settings?.crossCap ?? 3), maxWords: Number(spec.settings?.maxWords || 80), extraRules: spec.settings?.extraRules || '' },
-      transcript: [], board: '', list: [], actions: [], motions: [], votes: [], assets: [], hands: [],
+      seats, docs: [], workspace: spec.workspace ? path.resolve(String(spec.workspace)) : null,
+      settings: { floor: spec.settings?.floor || style.floor || 'round', crossCap: Number(spec.settings?.crossCap ?? 3), maxWords: Number(spec.settings?.maxWords || 80), extraRules: spec.settings?.extraRules || '',
+        timeBoxMin: Number(spec.settings?.timeBoxMin ?? style.timeBoxMin ?? 0) || 0, voteThreshold: Number(spec.settings?.voteThreshold ?? style.voteRule?.threshold ?? 0) || 0 },
+      transcript: [], board: '', list: [], actions: [], motions: [], votes: [], assets: [], hands: [], statusLine: '', progress: null, checkpoints: 0,
     };
+    if (m.workspace) fs.mkdirSync(m.workspace, { recursive: true });
+    m.docs = (spec.docs || []).map((d) => this.material(m, d)).filter(Boolean);
     this.meetings.set(m.id, m);
     this.changed(m);
     return m;
+  }
+
+  /**
+   * One piece of meeting material. Text, links, or a file on this PC: text files are read into the
+   * briefing; with a project folder every file is also copied into <project>/materials so seats can open it.
+   */
+  material(m, d) {
+    if (!d) return null;
+    if (d.url) return { id: uid('d'), kind: 'link', name: d.name || d.url, url: d.url, content: '' };
+    if (d.content && !d.path) return { id: uid('d'), kind: 'text', name: d.name || 'Document', content: d.content, url: '' };
+    if (!d.path) return null;
+    const src = path.resolve(String(d.path));
+    let st;
+    try { st = fs.statSync(src); } catch { return { id: uid('d'), kind: 'link', name: `Missing file: ${src}`, url: src, content: '' }; }
+    let where = src;
+    if (m.workspace && st.isFile() && !src.startsWith(m.workspace + path.sep)) {
+      const dir = path.join(m.workspace, 'materials');
+      fs.mkdirSync(dir, { recursive: true });
+      where = path.join(dir, path.basename(src));
+      try { fs.copyFileSync(src, where); } catch { where = src; }
+    }
+    const shown = m.workspace && where.startsWith(m.workspace + path.sep) ? path.relative(m.workspace, where).split(path.sep).join('/') : where;
+    if (st.isFile() && TEXT_EXT.test(src) && st.size < 400000) {
+      return { id: uid('d'), kind: 'text', name: `${path.basename(src)} (${shown})`, content: fs.readFileSync(src, 'utf8'), url: '', path: where };
+    }
+    return { id: uid('d'), kind: 'link', name: `${st.isDirectory() ? 'Folder' : 'File'} on this PC${m.workspace ? '' : ' (seats can only open it if it is inside the project folder)'}`, url: shown, content: '', path: where };
+  }
+
+  /** Save a git checkpoint of the project folder after a build turn (only if it is a git repository). */
+  checkpoint(m, label) {
+    if (!m.workspace || !fs.existsSync(path.join(m.workspace, '.git'))) return;
+    const git = (...a) => spawnSync('git', ['-c', 'user.name=Conclave', '-c', 'user.email=conclave@localhost', ...a], { cwd: m.workspace, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    if (git('add', '-A').status !== 0) return;
+    if (git('commit', '-q', '-m', label.slice(0, 200)).status === 0) m.checkpoints = (m.checkpoints || 0) + 1;
   }
 
   /** Import a Conclave 1 export (.conclave.json) or a Conclave 2 meeting file. */
@@ -167,6 +233,7 @@ export class Engine {
       settings: { floor: data.settings?.floor || 'round', crossCap: data.settings?.crossCap ?? 3, maxWords: data.settings?.maxWords || 80, extraRules: data.settings?.extraRules || '' },
       transcript, board: data.board || '', list: items, actions: data.actions || [], motions: data.motions || [], votes: (data.votes || []).filter((v) => v.result).map((v) => ({ ...v, ballots: [] })),
       assets: (data.assets || []).map((a) => ({ ...a, from: from(a.from) || 'chair' })), hands: [], importedFrom: data.id || null,
+      workspace: data.workspace || null, statusLine: data.statusLine || '', progress: data.progress ?? null, checkpoints: 0,
     };
     this.meetings.set(m.id, m);
     this.note(m, `Imported from an earlier Conclave meeting with ${transcript.length} messages. Press Resume to continue where it left off.`);
@@ -178,7 +245,7 @@ export class Engine {
   key(m, seat) { return `${m.id}:${seat.id}`; }
 
   /** One call to a seat's AI app, one at a time per seat. Resolves {ok, text|error}. */
-  call(m, seat, prompt) {
+  call(m, seat, prompt, { build = false } = {}) {
     const k = this.key(m, seat);
     const prev = this.chains.get(k) || Promise.resolve();
     const run = prev.catch(() => {}).then(async () => {
@@ -186,12 +253,13 @@ export class Engine {
       this.live.set(k, ac);
       seat.status = 'thinking'; seat.since = Date.now(); seat.lastError = null;
       this.changed(m);
-      const timeoutMs = (this.config.get().timeoutSec || 240) * 1000;
+      const cfg = this.config.get();
+      const timeoutMs = ((build ? cfg.buildTimeoutSec || 1200 : cfg.timeoutSec || 240)) * 1000;
       let r;
       try {
         r = await this.ask({
-          provider: seat.provider, model: seat.model, prompt, timeoutMs, signal: ac.signal, config: this.config.get(),
-          cwd: path.join(this.store.workDir, seat.provider), demo: (p) => this.demo(p, ac.signal),
+          provider: seat.provider, model: seat.model, prompt, timeoutMs, signal: ac.signal, config: cfg, build,
+          cwd: m.workspace || path.join(this.store.workDir, seat.provider), demo: (p) => this.demo(p, ac.signal),
         });
       } catch (e) { r = { ok: false, kind: 'failed', error: String(e.message || e) }; }
       this.live.delete(k);
@@ -227,7 +295,9 @@ export class Engine {
   // ---- turns
 
   async turn(m, seat, reason, ctx, budget) {
-    const r = await this.call(m, seat, turnPrompt(m, seat, reason, ctx));
+    const build = !!(seat.build && m.workspace && reason !== 'rollcall');
+    const r = await this.call(m, seat, turnPrompt(m, seat, reason, ctx), { build });
+    if (build && r.ok) this.checkpoint(m, `${seat.name}: ${parseTags(r.text).clean.split('\n')[0].slice(0, 120) || 'turn'}`);
     if (!r.ok) {
       if (r.kind !== 'cancelled') this.post(m, { from: 'system', kind: 'error', seatId: seat.id, text: `${seat.name}: ${r.error}`, retry: { seatId: seat.id, reason, ctx } });
       else this.note(m, `${seat.name}'s turn was cancelled.`);
@@ -275,6 +345,12 @@ export class Engine {
       else if (t.type === 'MOTION' && t.value) m.motions.push({ id: uid('o'), text: t.value, by: seat.id, status: 'tabled' });
       else if (t.type === 'HAND' && !m.hands.includes(seat.id)) m.hands.push(seat.id);
       else if (t.type === 'BOARD' && t.value) m.board = t.value;
+      else if (t.type === 'STATUS' && t.value) m.statusLine = t.value.slice(0, 300);
+      else if (t.type === 'PROGRESS') { const n = parseFloat(t.value); if (Number.isFinite(n)) m.progress = Math.max(0, Math.min(100, Math.round(n))); }
+      else if (t.type === 'NEXT') {
+        const cur = m.agenda.find((a) => !a.done);
+        if (cur) { cur.done = true; const nx = m.agenda.find((a) => !a.done); this.note(m, `Agenda: “${cur.text}” done.${nx ? ` Next: “${nx.text}”.` : ' All agenda items are done.'}`); }
+      }
       else if (t.type === 'ASSET' && t.value) m.assets.push({ id: uid('f'), title: t.value, from: seat.id, msgId: msg.id, words: countWords(msg.text), ts: Date.now() });
     }
   }
@@ -289,8 +365,10 @@ export class Engine {
   async convene(id) {
     const m = this.need(id);
     m.status = 'open';
+    if (!m.convenedAt) m.convenedAt = Date.now();
+    if (m.settings.timeBoxMin && !m.deadline) m.deadline = Date.now() + m.settings.timeBoxMin * 60000;
     const seats = this.active(m);
-    this.note(m, `${m.chair.name} called the meeting to order. Roll call…`);
+    this.note(m, `${m.chair.name} called the meeting to order.${m.deadline ? ` Time box: ${fmtDur(m.deadline - Date.now())}.` : ''} Roll call…`);
     const res = await Promise.all(seats.map((s) => this.turn(m, s, 'rollcall', {}, { left: 0 })));
     const present = res.filter(Boolean).length;
     this.note(m, `${present} of ${seats.length} present.${present < seats.length ? ' Press Retry on a missing seat, or carry on without it.' : ''}`);
@@ -347,6 +425,8 @@ export class Engine {
       if (patch[key]?.id) { const it = m[key].find((x) => x.id === patch[key].id); if (it) Object.assign(it, patch[key]); }
     }
     if (patch.addAgenda) m.agenda.push({ id: uid('a'), text: patch.addAgenda, done: false });
+    if (patch.addDoc) { const d = this.material(m, patch.addDoc); if (d) { m.docs.push(d); this.note(m, `New material shared: ${d.name}.`); } }
+    if (typeof patch.statusLine === 'string') m.statusLine = patch.statusLine;
     this.changed(m);
     return m;
   }
@@ -355,7 +435,7 @@ export class Engine {
     const m = this.need(id);
     const seat = m.seats.find((s) => s.id === seatId);
     if (!seat) return m;
-    for (const k of ['muted', 'model', 'provider', 'instructions', 'voice']) if (k in patch) seat[k] = patch[k];
+    for (const k of ['muted', 'model', 'provider', 'instructions', 'voice', 'build']) if (k in patch) seat[k] = patch[k];
     if (seat.status === 'error' && 'provider' in patch) seat.status = 'idle';
     this.changed(m);
     return m;
@@ -376,7 +456,8 @@ export class Engine {
     const m = this.need(id);
     const options = (spec.options || []).map((o) => String(o).trim()).filter(Boolean);
     if (!spec.question || options.length < 2) throw Object.assign(new Error('A vote needs a question and at least two options'), { status: 400 });
-    const vote = { id: uid('v'), question: spec.question, options, method: spec.method || 'single', visibility: spec.visibility || 'open', ballots: [], status: 'open', ts: Date.now() };
+    const threshold = Number(spec.threshold ?? m.settings.voteThreshold ?? 0) || 0;
+    const vote = { id: uid('v'), question: spec.question, options, method: spec.method || 'single', visibility: spec.visibility || 'open', threshold, round: m.votes.filter((v) => v.question === spec.question).length + 1, ballots: [], status: 'open', ts: Date.now() };
     if (spec.motionId) { const mo = m.motions.find((x) => x.id === spec.motionId); if (mo) mo.status = 'put'; vote.motionId = spec.motionId; }
     m.votes.push(vote);
     this.note(m, `🗳 Ballot opened (${vote.visibility}, ${vote.method}): ${vote.question} — ${options.map((o, i) => `${i + 1}. ${o}`).join('  ')}`);
@@ -397,9 +478,19 @@ export class Engine {
     }
     vote.result = tally(vote);
     vote.status = 'closed';
+    const r = vote.result;
+    vote.carried = r.leaders.length === 1 && r.cast > 0 && (!threshold || (vote.method === 'ranked' ? true : r.scores[r.leaders[0]] / r.cast >= threshold - 1e-9));
+    vote.winner = vote.carried ? options[r.leaders[0]] : null;
     if (vote.visibility === 'secret') vote.ballots = vote.ballots.map((b) => ({ choice: b.choice ? [] : null }));
-    if (vote.motionId) { const mo = m.motions.find((x) => x.id === vote.motionId); if (mo) mo.status = vote.result.leaders.length === 1 && vote.result.leaders[0] === 0 ? 'carried' : 'defeated'; }
-    this.post(m, { from: 'system', kind: 'system', vote: vote.id, text: resultText(vote) });
+    if (vote.motionId) { const mo = m.motions.find((x) => x.id === vote.motionId); if (mo) mo.status = vote.carried && r.leaders[0] === 0 ? 'carried' : 'defeated'; }
+    let text = resultText(vote);
+    if (threshold) {
+      const need = threshold > 0.6 ? 'two-thirds' : 'a majority';
+      text = vote.carried ? `${text.replace(/ (Carried|Tie)[^]*$/, '')} Carried with ${need}: "${vote.winner}".` : `${text.replace(/ (Carried|Tie)[^]*$/, '')} No option reached ${need}: no decision.`;
+    }
+    if (m.styleId === 'papal-conclave') text += vote.carried ? ' ⚪ White smoke. Habemus papam.' : ' ⚫ Black smoke.';
+    m.lastDecision = { text, carried: vote.carried, ts: Date.now() };
+    this.post(m, { from: 'system', kind: 'system', vote: vote.id, text });
   }
 
   async adjourn(id) {

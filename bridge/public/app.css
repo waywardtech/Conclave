@@ -136,3 +136,24 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
   .dlg { min-width: 0; }
 }
 #topExtra a button, .recent a button { color: var(--text); }
+.lobby-link { color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+.lobby-link:hover { color: var(--text); border-color: var(--accent); }
+.gallery h3 { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.gallery .blurb { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.scard { text-align: left; white-space: normal; padding: 9px 10px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 2px; }
+.scard b { font-size: 13px; } .scard span { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.scard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.scard .qs { font-size: 11px; color: var(--accent2); }
+.fs { width: min(640px, 90vw); }
+.fs-path { display: flex; gap: 6px; }
+.fs-list { list-style: none; padding: 0; margin: 8px 0 0; height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.fs-list li { padding: 5px 10px; display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 13px; }
+.fs-list li:hover { background: var(--panel2); }
+.fs-list li small { margin-left: auto; color: var(--muted); }
+.fs-list input { width: auto; }
+.statusbar { display: flex; gap: 12px; align-items: center; padding: 6px 18px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.statusbar b { color: var(--text); font-weight: 600; }
+.bar { width: 120px; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: inline-block; vertical-align: middle; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.pill.build { color: var(--warn); border-color: var(--warn); }
