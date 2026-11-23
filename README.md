@@ -1,4 +1,15 @@
-# Conclave: AI Panel Harness (Chrome extension, MV3)
+# Conclave
+
+**Conclave 2 (current):** a local meeting room where Claude Code, Codex (ChatGPT) and Gemini CLI take
+their seats through their own command-line apps. It uses no browser tabs and no API keys. Start it
+by double-clicking `Conclave.cmd`. Setup and usage are in **[bridge/README.md](bridge/README.md)**.
+
+**Conclave 1 (legacy):** the Chrome extension described below. It drives the ChatGPT, Claude and
+Gemini chat tabs. It is kept for reference, and its meetings can be imported into Conclave 2.
+
+---
+
+## Conclave 1: AI Panel Harness (Chrome extension, MV3)
 
 Conclave turns your open **ChatGPT, Claude and Gemini** tabs into one meeting that you chair. Each tab gets a seat, a role, a persona and the rules of engagement. Conclave then relays the conversation between the seats in a single multi-user chat window, with tools for lists, assignments and votes (open or anonymous).
 

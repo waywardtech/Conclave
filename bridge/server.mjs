@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+// Conclave 2 bridge: a small local web server. It serves the meeting room at http://localhost:4317
+// and runs each AI seat through that AI's own command-line app (Claude Code, Codex, Gemini CLI).
+// Nothing listens beyond this computer, and only pages from this server may drive it.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { Config, Store, findDriveFolders } from './store.mjs';
+import { Engine } from './engine.mjs';
+import { checkProviders, providerList } from './providers.mjs';
+import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const STATIC = { '/': path.join(here, 'public'), '/lib/': path.join(root, 'lib'), '/personas/': path.join(root, 'personas') };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+
+const config = new Config();
+const store = new Store(config);
+const clients = new Map(); // meetingId -> Set(res)
+const listClients = new Set();
+let health = null;
+
+const engine = new Engine({
+  store, config,
+  onChange(m) {
+    for (const res of clients.get(m.id) || []) send(res, 'meeting', m);
+    for (const res of listClients) send(res, 'list', engine.list());
+  },
+});
+
+function send(res, event, data) {
+  try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { /* client gone */ }
+}
+
+const port = Number(process.env.CONCLAVE_PORT || config.get().port || 4317);
+const HOSTS = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
+
+function json(res, code, data) {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+function body(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > 50 * 1024 * 1024) { reject(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('Bad JSON'), { status: 400 })); } });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, url) {
+  const prefix = ['/lib/', '/personas/'].find((p) => url.pathname.startsWith(p)) || '/';
+  const base = STATIC[prefix];
+  let rel = decodeURIComponent(url.pathname.slice(prefix.length));
+  if (!rel || rel.endsWith('/')) rel += 'index.html';
+  const file = path.resolve(base, rel);
+  if (!file.startsWith(base + path.sep) && file !== base) return json(res, 403, { error: 'Forbidden' });
+  fs.readFile(file, (err, data) => {
+    if (err) return json(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.end(data);
+  });
+}
+
+// Long-running chair actions run in the background; the room follows along through events.
+const background = (p) => p.catch((e) => console.error('[conclave]', e));
+
+async function api(req, res, url) {
+  const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
+  const method = req.method;
+  if (method !== 'GET') {
+    // Only this server's own pages may act: a custom header cannot be sent cross-site without a preflight we never allow.
+    if (req.headers['x-conclave'] !== '1') return json(res, 403, { error: 'Forbidden' });
+    const origin = req.headers.origin;
+    if (origin && !HOSTS.has(origin.replace(/^https?:\/\//, ''))) return json(res, 403, { error: 'Forbidden origin' });
+  }
+  const b = method === 'GET' ? {} : await body(req);
+
+  if (parts[0] === 'state' && method === 'GET') {
+    return json(res, 200, { config: config.get(), drives: findDriveFolders(), providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null });
+  }
+  if (parts[0] === 'check' && method === 'POST') { health = await checkProviders(config.get()); return json(res, 200, health); }
+  if (parts[0] === 'config' && method === 'POST') {
+    if (b.dataDir) { try { fs.mkdirSync(b.dataDir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
+    store.flush(engine.meetings.values());
+    config.set(b);
+    if (b.dataDir) for (const m of engine.meetings.values()) store.saveNow(m);
+    return json(res, 200, config.get());
+  }
+  if (parts[0] === 'open-folder' && method === 'POST') {
+    const dir = config.get().dataDir;
+    const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    try { spawn(cmd, [dir], { detached: true, stdio: 'ignore' }).unref(); } catch { /* no file manager */ }
+    return json(res, 200, { ok: true });
+  }
+  if (parts[0] === 'events' && method === 'GET') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.write('retry: 2000\n\n');
+    const id = url.searchParams.get('meeting');
+    if (id) {
+      if (!clients.has(id)) clients.set(id, new Set());
+      clients.get(id).add(res);
+      const m = engine.get(id);
+      if (m) send(res, 'meeting', m);
+    } else { listClients.add(res); send(res, 'list', engine.list()); }
+    const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* gone */ } }, 20000);
+    req.on('close', () => { clearInterval(ping); clients.get(id)?.delete(res); listClients.delete(res); });
+    return;
+  }
+  if (parts[0] === 'import' && method === 'POST') {
+    let data = b.meeting;
+    if (!data && b.minutes) {
+      const parsed = parseMinutes(b.minutes);
+      if (!parsed) return json(res, 400, { error: 'That is not a Conclave minutes file' });
+      data = meetingFromMinutes(parsed, b.pickups || null, (p) => `${p}${Math.random().toString(36).slice(2, 9)}`);
+    }
+    const m = engine.importMeeting(data);
+    return json(res, 200, { id: m.id });
+  }
+  if (parts[0] !== 'meetings') return json(res, 404, { error: 'Unknown endpoint' });
+
+  if (parts.length === 1) {
+    if (method === 'GET') return json(res, 200, engine.list());
+    if (method === 'POST') {
+      const m = engine.create(b);
+      if (b.convene !== false) background(engine.convene(m.id));
+      return json(res, 200, { id: m.id });
+    }
+  }
+  const id = parts[1];
+  const action = parts[2];
+  if (!action) {
+    if (method === 'GET') { const m = engine.get(id); return m ? json(res, 200, m) : json(res, 404, { error: 'Meeting not found' }); }
+    if (method === 'DELETE') { engine.remove(id); return json(res, 200, { ok: true }); }
+    if (method === 'PATCH') return json(res, 200, engine.patchMeeting(id, b));
+  }
+  engine.need(id);
+  switch (action) {
+    case 'say': background(engine.say(id, b.text)); return json(res, 200, { ok: true });
+    case 'convene': background(engine.convene(id)); return json(res, 200, { ok: true });
+    case 'floor': background(engine.giveFloor(id, b.seatId, b.extra)); return json(res, 200, { ok: true });
+    case 'retry': background(engine.retry(id, b.msgId)); return json(res, 200, { ok: true });
+    case 'cancel': engine.cancel(id, b.seatId); return json(res, 200, { ok: true });
+    case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
+    case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
+    case 'seat': return json(res, 200, engine.patchSeat(id, b.seatId, b));
+    case 'add-seat': engine.addSeat(id, b); return json(res, 200, { ok: true });
+    case 'minutes': {
+      if (method === 'POST') return json(res, 200, { file: engine.saveMinutes(id) });
+      const { minutesMarkdown } = await import('./minutes.mjs');
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' });
+      return res.end(minutesMarkdown(engine.get(id)));
+    }
+    case 'export': {
+      const m = engine.get(id);
+      res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${(m.title || 'meeting').replace(/[^\w-]+/g, '-')}.conclave.json"` });
+      return res.end(JSON.stringify({ ...m, format: 'conclave2-meeting' }, null, 2));
+    }
+    default: return json(res, 404, { error: 'Unknown action' });
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  // Refuse any other Host name (protects against DNS-rebinding pages reaching this server).
+  if (!HOSTS.has(req.headers.host || '')) { res.writeHead(403); return res.end('Forbidden host'); }
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+    return serveStatic(req, res, url);
+  } catch (e) {
+    if (!res.headersSent) json(res, e.status || 500, { error: e.message || String(e) });
+  }
+});
+
+server.listen(port, '127.0.0.1', () => {
+  const link = `http://localhost:${port}/`;
+  console.log(`\n  Conclave is running: ${link}`);
+  console.log(`  Meetings are saved in: ${config.get().dataDir}`);
+  console.log('  Keep this window open while you meet. Press Ctrl+C to stop.\n');
+  if (process.argv.includes('--open')) {
+    const cmd = process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', link]] : process.platform === 'darwin' ? ['open', [link]] : ['xdg-open', [link]];
+    try { spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* open it by hand */ }
+  }
+  checkProviders(config.get()).then((h) => {
+    health = h;
+    for (const [id, r] of Object.entries(h)) if (id !== 'demo') console.log(`  ${r.ok ? '✓' : '✗'} ${id}: ${r.ok ? r.version : r.error}`);
+    console.log('');
+  });
+});
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') console.error(`\n  Port ${port} is busy: Conclave may already be running. Open http://localhost:${port}/\n`);
+  else console.error(e);
+  process.exit(1);
+});
+const stop = () => { store.flush(engine.meetings.values()); process.exit(0); };
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

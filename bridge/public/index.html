@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conclave</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%237c6cff'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><span class="dot"></span>Conclave</a>
+    <div id="topExtra" class="grow"></div>
+  </header>
+  <main id="app"></main>
+  <dialog id="voteDlg">
+    <form method="dialog" class="dlg">
+      <h3>Call a vote</h3>
+      <label>Question<input name="question" required></label>
+      <label>Options (one per line)<textarea name="options" rows="4" required>Aye
+No</textarea></label>
+      <div class="row">
+        <label>Method<select name="method"><option value="single">One choice</option><option value="approval">Approval (any number)</option><option value="ranked">Ranked (Borda)</option></select></label>
+        <label>Ballot<select name="visibility"><option value="open">Open: revealed together</option><option value="roll">Roll call: one by one</option><option value="secret">Secret: tally only</option></select></label>
+      </div>
+      <input type="hidden" name="motionId">
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Open ballot</button></menu>
+    </form>
+  </dialog>
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
