@@ -1,4 +1,24 @@
-# Conclave: AI Panel Harness (Chrome extension, MV3)
+# Conclave 1: AI Panel Harness (Chrome extension, MV3) · retired
+
+> [!IMPORTANT]
+> **Conclave 1 is retired.** This branch holds the final release, **v1.12.2**, frozen on 23 November 2026.
+> It will not receive fixes or updates.
+>
+> **Use [Conclave 2](https://github.com/waywardtech/Conclave) instead.** Each AI joins the meeting through its
+> own command-line app (Claude Code, Codex and Gemini CLI) instead of a browser tab, so seats no longer stall,
+> drop out or lose their place. Conclave 2 can **import your Conclave 1 meetings** (the `.conclave.json` export,
+> or minutes plus pickups) with their full history.
+>
+> **Thank you, Conclave 1.** It proved the idea: an AI panel you chair, with briefings, personas, a facilitator,
+> a whiteboard, votes, minutes and pickup notes. Every one of those ideas carried forward. What didn't carry
+> forward was driving chat websites by their page layout, which is why Conclave 2 exists.
+>
+> | | |
+> |---|---|
+> | Final release | [v1.12.2](https://github.com/waywardtech/Conclave/releases/tag/v1.12.2) (unpacked Chrome extension ZIP) |
+> | Source | the `conclave-1` branch (you are here), tag `v1.12.2` |
+> | Retrospective | [docs/conclave-1](https://github.com/waywardtech/Conclave/tree/main/docs/conclave-1) on `main` |
+
 
 Conclave turns your open **ChatGPT, Claude and Gemini** tabs into one meeting that you chair. Each tab gets a seat, a role, a persona and the rules of engagement. Conclave then relays the conversation between the seats in a single multi-user chat window, with tools for lists, assignments and votes (open or anonymous).
 
