@@ -1,6 +1,6 @@
 // Prompt size guardrails: a runaway whiteboard and very long messages must not blow up the digest,
 // and the newest message must always survive trimming.
-import { buildDigest } from '../lib/protocol.js';
+import { buildDigest } from '../../lib/protocol.js';
 const fails = [];
 const check = (l, ok, d = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${l}${d ? ' · ' + d : ''}`); if (!ok) fails.push(l); };
 const seats = [{ id: 's1', name: 'Ada', role: 'Editor', cursor: 0, turns: 3 }, { id: 's2', name: 'Bo', role: 'Reader', cursor: 0, turns: 3 }];

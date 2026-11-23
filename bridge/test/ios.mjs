@@ -130,7 +130,9 @@ try {
   await phone.click('#send');
   await phone.waitForFunction(() => document.querySelectorAll('.msg:not(.chair):not(.system)').length >= 4, null, { timeout: 40000 });
   check('iPhone: sending from the composer works', true);
-  check('iPhone: message tools are hidden until a message is tapped', await phone.$eval('#feed .msg:not(.chair):not(.system) .mtools', (e) => getComputedStyle(e).display) === 'none');
+  await phone.waitForFunction(() => !document.querySelector('.seat.st-thinking'), null, { timeout: 30000 }).catch(() => {});
+  const toolsHidden = await phone.waitForFunction(() => { const t = document.querySelector('#feed .msg:not(.chair):not(.system):not(.sel) .mtools'); return t && getComputedStyle(t).display === 'none'; }, null, { timeout: 3000 }).then(() => true).catch(() => false);
+  check('iPhone: message tools are hidden until a message is tapped', toolsHidden);
   await phone.tap('#feed .msg:not(.chair):not(.system) .md');
   check('iPhone: tapping a message shows read-aloud and copy', await phone.$eval('#feed .msg.sel .mtools', (e) => getComputedStyle(e).display).catch(() => '') === 'flex');
   await phone.screenshot({ path: path.join(tmp, 'iphone-tools.png') });

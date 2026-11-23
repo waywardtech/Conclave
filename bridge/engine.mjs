@@ -109,7 +109,10 @@ export class Engine {
       const current = m.agenda.find((a) => !a.done)?.text || (total ? 'All agenda items done' : null);
       let eta = null;
       if (m.deadline) eta = { kind: 'deadline', at: m.deadline, left: m.deadline - now };
-      else if (m.convenedAt && progress > 5 && progress < 100 && m.status === 'open') { const spent = now - m.convenedAt; eta = { kind: 'estimate', left: Math.round(spent * (100 - progress) / progress) }; }
+      else if (m.convenedAt && progress > 5 && progress < 100 && m.status === 'open' && now - m.convenedAt > 10 * 60000) {
+        // only once there is enough history for the pace to mean something
+        const spent = now - m.convenedAt; eta = { kind: 'estimate', left: Math.round(spent * (100 - progress) / progress) };
+      }
       const working = m.seats.filter((s) => s.status === 'thinking').map((s) => s.name);
       return {
         id: m.id, title: m.title, styleId: m.styleId, styleName: getStyle(m.styleId)?.name || '', icon: getStyle(m.styleId)?.icon || '', category: getStyle(m.styleId)?.category || '', status: m.status, updatedAt: m.updatedAt, convenedAt: m.convenedAt || null,

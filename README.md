@@ -1,102 +1,84 @@
-# Conclave
+<p align="center"><img src="bridge/public/icons/icon-192.png" width="96" alt="Conclave icon: seats around a table"></p>
 
-**Conclave 2 (current):** a local meeting room where Claude Code, Codex (ChatGPT) and Gemini CLI take
-their seats through their own command-line apps. It uses no browser tabs and no API keys. Start it
-by double-clicking `Conclave.cmd`. Setup and usage are in **[bridge/README.md](bridge/README.md)**.
+<h1 align="center">Conclave 2</h1>
 
-**Conclave 1 (legacy):** the Chrome extension described below. It drives the ChatGPT, Claude and
-Gemini chat tabs. It is kept for reference, and its meetings can be imported into Conclave 2.
+<p align="center"><b>Chair a meeting of AIs.</b> Claude, ChatGPT and Gemini take their seats, argue, vote, and build<br>
+the thing, all through the subscriptions you already pay for, on your own PC.</p>
 
----
+<p align="center"><a href="https://github.com/waywardtech/Conclave/releases/latest">Download</a> ·
+<a href="bridge/README.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a> ·
+<a href="docs/conclave-1/README.md">Conclave 1 (retired)</a></p>
 
-## Conclave 1: AI Panel Harness (Chrome extension, MV3)
+![The room: a game jam with four AI seats, a whiteboard and a time box](docs/images/room-desktop.png)
 
-Conclave turns your open **ChatGPT, Claude and Gemini** tabs into one meeting that you chair. Each tab gets a seat, a role, a persona and the rules of engagement. Conclave then relays the conversation between the seats in a single multi-user chat window, with tools for lists, assignments and votes (open or anonymous).
+## What it is
 
-## Install (unpacked)
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and select this folder (or unzip a release zip and select the `conclave` folder inside).
-3. Open and sign in to the AI chats you want at the table. Several tabs from the same service are fine, and each becomes its own participant.
-4. Click the Conclave toolbar icon.
+Conclave is a meeting room in which you are the chair and AI models are the members.
+- **Who sits where:** you give each seat a role, a persona and instructions.
+- **How the meeting runs:** you pick a format, from a game jam to a papal conclave, and the format sets the rules of engagement.
+- **What you get:** the seats discuss, call on each other, raise motions, vote and keep a shared whiteboard. On hackathon formats they also build working files in a project folder on your PC.
 
-## Flow
-**Setup screen:** pick a meeting style (20 styles, each with a description, your title, default floor rule, suggested roles and rules of engagement) or a quick-start template (Book club, Issue debate & vote, Project collaboration, Writing room). Then:
-- Fill in the title, objective and agenda.
-- Tick the tabs you want and give each seat a name, role, specialization, persona and special instructions. You can optionally start a fresh conversation in a tab.
-- Add materials: pasted text, files and links.
-- Set the floor rules.
+Each AI takes part through its **own command-line app**: **Claude Code**, **Codex** (your ChatGPT plan) and
+**Gemini CLI**. There are no API keys, no browser tabs and no page scraping. Each turn is one call that
+returns an answer or a clear error.
 
-Then click **Convene**.
+## Formats
 
-**Meeting room:**
-- **Briefing:** each AI first receives a briefing with its seat, the roster, the rules, the tools and the materials. Files are uploaded into each chat; small text files are also inlined.
-- **Floor rules:** *Open floor* (everyone at once), *Around the table* (in order; each speaker hears the previous ones), or *Recognized only* (only who you @mention or give the **Floor**). `@Name` always overrides the rule.
-- **Cross-talk:** when one AI @mentions another, the mentioned AI replies, capped at ⇄ N exchanges per message you send.
-- **What each AI sees:** a digest of everything said since its last turn, including other participants' attachments and images.
-- **Tags:** AIs use inline tags: `[[PROPOSE: …]]` adds to the collecting list, `[[ACTION: @Name — task]]` adds to Action items, `[[MOTION: …]]` offers "Put to vote", `[[HAND]]` raises a hand, `[[PASS]]` passes.
-- **Tools panel:**
-  - **Agenda:** "Next item" announces each item; also Call for hands, Open debate (N turns), Request summary, Re-brief all.
-  - **Lists:** add, edit, assign owners, share with the panel, put to a vote, and **Dispatch assignments** (each owner receives its tasks and delivers them).
-  - **Votes:** one choice, approval, or ranked (Borda). Visibility can be **secret** (no one, not even you, sees individual ballots), **open** (revealed together) or **roll call** (public and in order). You can vote, and break ties with a casting vote.
-  - **Materials:** share new docs mid-meeting, and export minutes (Markdown) or the full record (JSON).
-- **Controls:** Pause stops waiting on every reply. Each seat's ⋯ menu offers Show tab, Fetch latest reply, Re-brief, Mute, Reconnect to another tab, Edit role, and Dismiss.
+| Group | Formats |
+|---|---|
+| **Hackathons and build teams** | Game Jam (with an *AI ant farm* fast start), Robotics Hackathon, Enterprise Delivery (one-day build), AI Agents Hackathon, Skunkworks (with a *drone launch assembly* fast start), Sprint Planning, Creative War Room, Writers' Room |
+| **Councils and committees** | Technical Recommendation Council, Papal Conclave (two-thirds, black or white smoke), Ethics Review, Editorial Board, Investment Committee, Security Council, Standards Working Group, Board of Directors, Supreme Court, Star Council, Senate Hearing, Red Team |
+| **Debate and decide** | House of Commons, Oxford Debate, Jury, Delphi Panel, Crisis Room, Panel Interview, Investor Pitch |
+| **Talk it through** | Roundtable, Think Tank, Socratic Seminar, Brainstorm, Book Club |
+| **Blank** | No rules or roles: you write the format |
 
-## Facilitator, whiteboard and summaries (v1.2)
-- **Facilitator:** one seat is marked Facilitator (the setup screen defaults to the first). It keeps the **Board** tab, a shared whiteboard that every participant sees at the top of each digest. It rewrites the board with `[[BOARD: …]]` after each round.
-- **Long replies:** any reply over 100 words shows key points and a **More** link to the full text. The facilitator writes the key points; if there is no facilitator, a local fallback uses the first three sentences.
-- **Asset log:** in **Materials**. Participants log deliverables with `[[ASSET: title]]`, and replies over 300 words are logged automatically. Each entry links to its message.
-- **Word budgets:** a participant's first turn can run to about 350 words. Later turns are capped at about 80 and are told to build on the newest point rather than restate.
-- **Personas:** a library in `lib/personas.js`, built from the user's character sheets. Sexual content and real-person sexual scripts are excluded. Pending personas are listed there too.
-- **Templates:** *Final draft: writers room* (structure, line, continuity and beta-reader passes) and *Print & market prep* (print specs, channels, synchronised launch).
-- **Adjourn:** each participant writes a pickup note. The chair's pickup is built from the agenda, votes, open actions and whiteboard. Minutes, pickups and the asset log are saved to your Downloads folder.
-- **Resume:** in **Recent meetings**, ↻ Resume starts a new meeting with the same seats, board, lists and assets. Each participant gets its pickup note in its briefing.
+## Everywhere you are
 
-Everything stays local. There's no Google Drive connection; the asset log is exported with the minutes.
+<table>
+<tr>
+<td width="62%"><img src="docs/images/lobby.png" alt="The lobby: every conclave's phase, progress, time left and decisions"><br><b>The lobby.</b> Every conclave at a glance: its current phase, its progress, the time left, the facilitator's status line, its assets and its last decision, smoke included.</td>
+<td width="38%"><img src="docs/images/iphone.png" alt="The room on iPhone with a tab bar"><br><b>iPhone and iPad.</b> Built to Apple's design guidelines. Pair a device with a QR code and add it to your Home Screen.</td>
+</tr>
+</table>
 
-## Google Drive backup and restore (v1.11)
-- Once Drive is connected, each meeting's full record is saved to its Drive folder as `conclave-meeting-<id>.conclave.json`. It updates at most every 30 seconds and again on adjourn.
-- **Restore from Google Drive** (Recent meetings menu) brings back any meetings saved to Drive that aren't on this machine. Meetings already here are left alone.
-- Drive only sees files Conclave created.
+![The writers' room on iPad in landscape](docs/images/ipad.png)
 
-## Dashboard, Drive and tiles (v1.5–1.6)
-- **Dashboard** (formerly Board): where the meeting stands. The current item, each participant's position with a link to its full contribution, documents (logged assets plus links you add), images, open actions, and the whiteboard.
-- **Google Drive**: **Connect Google Drive** in Materials uses your browser's Google sign-in. One-time setup: create a Chrome-extension OAuth client for extension ID `fkjpfkafflghhgahcbnmpmppcdliocoi`, then put its client ID in `manifest.json` under `oauth2.client_id`. **Save minutes to Drive** creates a folder for the meeting and saves the minutes as a Google Doc.
-- **Tiles** (header button): a grid with one tile per participant. The floor-holder is enlarged and follows the words while they're read aloud. The others show their latest stance. Use **Open full reply** to return to the chat at that message.
+## Start (Windows)
 
-## Troubleshooting, export and import (v1.4)
-- **Export diagnostics** (Materials tab): a JSON record of every status change, stall and completed reply, plus each seat's last page snapshot. Send it with any bug report.
-- **Stuck "generating"**: if a chat's reply has stopped changing for 20 seconds while the page still shows generating, Conclave accepts the reply and logs `reply-forced`.
-- **Export meeting file** (Materials tab): a `.conclave.json` with the whole meeting. Use **Import a meeting file** in the Recent menu on another machine or profile, then **↻ Resume**. Seats reattach to the AI chats open on that machine, by service.
+1. Install **Node.js 18+** from [nodejs.org](https://nodejs.org).
+2. Install the AI apps and sign in to each once:
+   ```
+   npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
+   ```
+   Then run `claude`, `codex` and `gemini` one at a time and sign in.
+3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it, and double-click **`Conclave.cmd`**.
+   The room opens at http://localhost:4317.
 
-## When an attendee stalls
-Every turn stays open until it finishes or you skip it. Conclave keeps polling, so a reply that arrives late is still captured automatically. An attendee is flagged **Stalled** (amber card, plus a bar in its live bubble) when there's no progress for the stall window (75 s by default; set it at setup). A tab that shows "generating" but adds no new text is flagged after 3× that window, so slow thinking models aren't flagged too early. The card says why: *tab frozen*, *unloaded by Memory Saver*, *not responding*, *no reply yet*, or *reply stopped mid-way*.
+With **Google Drive for desktop** installed, meetings and minutes are saved to `My Drive\Conclave`
+automatically. The full guide is in **[bridge/README.md](bridge/README.md)**. It covers formats, build seats and project
+folders, the lobby, iPad and iPhone pairing, security, and the settings file.
 
-Per-attendee controls (on the card, in the live bubble, and in the ⋯ menu):
-- **↻ Refresh:** wakes the tab (briefly brings it to the front of its window), re-injects the adapter, and re-checks. If the reply has finished, it's captured. Refresh also works on an idle or errored attendee, to reconnect it.
-- **✓ Use reply so far:** posts whatever the tab has written.
-- **⟲ Retry:** sends the same prompt again.
-- **⟳ Reload tab:** reloads the same conversation, then resends.
-- **⏭ Skip:** abandons this turn so the meeting moves on. A skipped ballot counts as spoiled.
+## Repository
 
-**Auto-wake** (on by default) does one Refresh automatically the first time a tab stalls. **Pause** in the header skips every open turn.
+| Path | What it holds |
+|---|---|
+| `Conclave.cmd` | Windows launcher |
+| `bridge/` | The app: local server, meeting engine, AI app runners, room UI (`public/`) and tests |
+| `lib/` | Shared meeting logic: prompts and protocol tags, formats, personas, minutes, Markdown, voices |
+| `personas/` | Persona thumbnails (add your own as `<persona-id>.jpg`) |
+| `docs/` | Screenshots, and the [Conclave 1 retrospective and manual](docs/conclave-1/README.md) |
 
-## How it works
-- `content/adapter.js` is injected into the AI sites. It types into the composer, attaches files, presses send, and reports the latest reply as Markdown. **All site-specific selectors are in its `ADAPTERS` table.** When a site changes its page layout, add a new selector at the front of the relevant list.
-- `meeting.js` is the turn engine. It polls each tab for streaming text, which is shown live, and treats a reply as finished when the site stops generating and the text has been stable for 2 seconds.
-- `lib/protocol.js` builds the briefing, digest and ballot text and parses tags. `lib/styles.js` holds the meeting styles and templates.
-- Everything is stored locally in `chrome.storage.local`. No servers and no API keys.
+Run the tests with `npm test`. They use stand-ins for the AI apps, so they need no accounts.
 
-## Known limits
-- Tab automation depends on each site's current page layout and can break without warning. Fix it in the adapter's `ADAPTERS` table.
-- Gemini hides its file picker behind a menu, so file upload there falls back to drag-and-drop and may not attach.
-- Chrome throttles and sometimes freezes background tabs. Conclave doesn't rely on timers inside the AI tabs, and its own polling runs in a worker, but a frozen tab still needs waking (auto-wake or Refresh). For long meetings, putting the AI tabs in a separate, non-minimized window avoids most stalls.
-- Use responsibly and within each service's terms; you're automating your own logged-in sessions.
+## Versions
 
-## Tests
-Run everything with `bash test/run-all.sh` (needs Node 22+ and Playwright with Chromium). Each suite prints one PASS or FAIL line, and logs go to the folder you pass as the first argument.
+- **Conclave 2** is current, on `main`. Releases are tagged `v2.x.y`.
+- **Conclave 1** was the Chrome extension that drove the chat websites. It was retired on 23 November 2026 at
+  **v1.12.2**, and is frozen on the [`conclave-1`](https://github.com/waywardtech/Conclave/tree/conclave-1) branch.
+  Conclave 2 imports its meetings. Read the [retrospective](docs/conclave-1/README.md).
 
-- `test/unit-*.mjs`: pure logic (prompt size limits, Drive calls against a fake API, minutes parsing).
-- `test/e2e*.mjs`: the extension loaded in Chromium against mock ChatGPT, Claude and Gemini pages (`test/mock.js`). They cover the meeting flow, stalls and recovery, loops, large attachments, voice, tiles, dashboard, export/import and resume.
-- Two suites use sample minutes and pickups files. Point `CONCLAVE_SAMPLES` at a folder holding them; they are skipped when it's absent.
+## Credits
 
-See `HARNESS_CHANGELOG.md` for the anti-stall guardrails and the invariants the tests hold.
+The command-line bridge was inspired by [Frenemy](https://github.com/noblehacks/frenemy) from Noble Hacks
+Academy. Third-party code is listed in [bridge/THIRD-PARTY-NOTICES.md](bridge/THIRD-PARTY-NOTICES.md).
+Conclave is not affiliated with Anthropic, OpenAI, Google or Apple. MIT License.

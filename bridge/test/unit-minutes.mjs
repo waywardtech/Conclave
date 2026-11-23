@@ -1,6 +1,6 @@
 // Rebuild from the real Touchfire minutes and pickups, and check the transcript comes back.
 import fs from 'node:fs';
-import { parseMinutes, meetingFromMinutes, transcriptMarkdown } from '../lib/minutes.js';
+import { parseMinutes, meetingFromMinutes, transcriptMarkdown } from '../../lib/minutes.js';
 const dir = (process.env.CONCLAVE_SAMPLES || './samples').replace(/\/?$/, '/'); // folder with sample minutes + pickups; tests skip when absent
 if (!fs.existsSync(dir + '31e5ff13-final-draft-touchfire-minutes.md')) { console.log('SKIP sample minutes not present on this machine'); process.exit(0); }
 const md = fs.readFileSync(dir + '31e5ff13-final-draft-touchfire-minutes.md', 'utf8');

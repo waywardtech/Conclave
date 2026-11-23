@@ -423,7 +423,7 @@ async function openRoom(id) {
       <div class="feedwrap"><div id="feed" role="log" aria-live="polite"></div><div class="typing" id="typing"></div></div>
       <div class="composer">
         <div class="cin">
-          <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room · @Name gives the floor"></textarea>
+          <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room" title="@Name gives someone the floor; @all addresses everyone"></textarea>
           <button class="primary send" id="send" aria-label="Send">↑</button>
         </div>
         <div class="mentions" id="mentions"></div>

@@ -1,0 +1,13 @@
+{
+  "name": "conclave",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Chair a meeting of AIs: Claude Code, Codex and Gemini CLI take their seats through their own command-line apps.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node bridge/server.mjs --open",
+    "test": "node bridge/test/unit-digest.mjs && node bridge/test/run.mjs && node bridge/test/build.mjs && node bridge/test/ios.mjs"
+  }
+}
