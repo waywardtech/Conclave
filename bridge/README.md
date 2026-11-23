@@ -109,6 +109,37 @@ room. Each card shows:
 phone. It shows titles, status and asset names, but no conversation, and it accepts no actions. Windows
 asks once to allow it through the firewall.
 
+## iPad and iPhone
+
+The room is built to Apple's Human Interface Guidelines, so it works as a full-screen app on iPad and
+iPhone. The AI apps and your files stay on the PC; the device is the screen.
+
+1. On the PC's home screen, find **Use on iPad and iPhone** and turn on **Allow paired iPads and
+   iPhones on my network**. Windows asks once to let Node.js through the firewall: allow it on
+   **Private** networks.
+2. Scan the QR code with the iPad or iPhone **Camera** and open the link. That pairs the device. Only
+   paired devices can connect, and **Unpair all devices** locks them all out again.
+3. In Safari tap **Share → Add to Home Screen**. Conclave then opens full screen with its own icon.
+
+**On iPhone:**
+- A tab bar switches between **Chat**, **Seats** and **Board**.
+- Room actions live in the **⋯** action sheet.
+- Dialogs rise from the bottom as sheets.
+- Tap a message to show **read aloud** and **copy**.
+
+**On iPad:**
+- The seats sidebar sits beside the chat.
+- In landscape the board is a third column. In portrait, Split View or Stage Manager, **Board** slides it over from the right.
+- Room actions live in a **⋯** pop-up menu.
+
+**Throughout:**
+- Touch targets are at least 44pt, and text fields use 16px so Safari doesn't zoom in.
+- Layouts respect the notch, the Dynamic Island and the home indicator.
+- It follows the system's light and dark modes, Dynamic Type, Reduce Motion and Increase Contrast.
+
+The connection on your home network is plain http. That's fine on a home Wi-Fi you trust, but don't
+turn it on in a café or on hotel Wi-Fi.
+
 ## How it works
 
 ```

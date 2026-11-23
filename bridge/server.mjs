@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine } from './engine.mjs';
 import { checkProviders, providerList } from './providers.mjs';
@@ -16,7 +17,7 @@ import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const STATIC = { '/': path.join(here, 'public'), '/lib/': path.join(root, 'lib'), '/personas/': path.join(root, 'personas') };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
 const config = new Config();
 const store = new Store(config);
@@ -70,30 +71,41 @@ function serveStatic(req, res, url) {
 // Long-running chair actions run in the background; the room follows along through events.
 const background = (p) => p.catch((e) => console.error('[conclave]', e));
 
-async function api(req, res, url) {
+async function api(req, res, url, ctx = { remote: false }) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
   const method = req.method;
   if (method !== 'GET') {
     // Only this server's own pages may act: a custom header cannot be sent cross-site without a preflight we never allow.
     if (req.headers['x-conclave'] !== '1') return json(res, 403, { error: 'Forbidden' });
     const origin = req.headers.origin;
-    if (origin && !HOSTS.has(origin.replace(/^https?:\/\//, ''))) return json(res, 403, { error: 'Forbidden origin' });
+    const originHost = origin && origin.replace(/^https?:\/\//, '');
+    if (origin && (ctx.remote ? originHost !== req.headers.host : !HOSTS.has(originHost))) return json(res, 403, { error: 'Forbidden origin' });
   }
   const b = method === 'GET' ? {} : await body(req);
 
+  if (parts[0] === 'remote' && method === 'POST') {
+    if (ctx.remote) return json(res, 403, { error: 'Remote access can only be changed on the PC itself' });
+    if (b.rotate) { config.set({ remoteKey: newKey() }); }
+    if ('on' in b) { config.set({ remoteAccess: !!b.on }); setRemote(!!b.on); }
+    return json(res, 200, remoteInfo());
+  }
   if (parts[0] === 'state' && method === 'GET') {
-    return json(res, 200, { config: config.get(), drives: findDriveFolders(), providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null });
+    const { remoteKey, ...safeConfig } = config.get();
+    return json(res, 200, { remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null });
   }
   if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: lanInfo() });
   if (parts[0] === 'fs' && method === 'POST') return json(res, 200, browse(b));
   if (parts[0] === 'check' && method === 'POST') { health = await checkProviders(config.get()); return json(res, 200, health); }
   if (parts[0] === 'config' && method === 'POST') {
+    if (ctx.remote) { delete b.lanLobby; delete b.remoteAccess; delete b.remoteKey; }
+    delete b.remoteKey;
     if (b.dataDir) { try { fs.mkdirSync(b.dataDir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
     store.flush(engine.meetings.values());
     config.set(b);
     if ('lanLobby' in b) setLanLobby(!!b.lanLobby);
     if (b.dataDir) for (const m of engine.meetings.values()) store.saveNow(m);
-    return json(res, 200, config.get());
+    const { remoteKey, ...safe } = config.get();
+    return json(res, 200, safe);
   }
   if (parts[0] === 'open-folder' && method === 'POST') {
     const dir = (b.meeting && engine.get(b.meeting)?.workspace) || config.get().dataDir;
@@ -205,6 +217,7 @@ function browse({ path: p, op = 'list', name, git }) {
 let lanServer = null;
 const lanPort = () => port + 1;
 function lanAddress() {
+  if (process.env.CONCLAVE_LAN_HOST) return process.env.CONCLAVE_LAN_HOST;
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) return a.address;
   return null;
 }
@@ -217,13 +230,66 @@ function setLanLobby(on) {
     const u = new URL(req.url, 'http://x');
     if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
     if (u.pathname === '/api/lobby') return json(res, 200, { meetings: engine.lobby(), lan: { on: true, readonly: true } });
-    const file = { '/': 'lobby.html', '/lobby.html': 'lobby.html', '/app.css': 'app.css', '/lobby.js': 'lobby.js' }[u.pathname];
+    const file = { '/': 'lobby.html', '/lobby.html': 'lobby.html', '/app.css': 'app.css', '/lobby.js': 'lobby.js', '/icons/apple-touch-icon.png': 'icons/apple-touch-icon.png' }[u.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'text/plain', 'cache-control': 'no-cache' });
     res.end(fs.readFileSync(path.join(pub, file)));
   });
   lanServer.on('error', (e) => { console.error(`  Network lobby could not start: ${e.message}`); lanServer = null; });
   lanServer.listen(lanPort(), '0.0.0.0', () => console.log(`  Read-only lobby on your network: ${lanInfo().url || `port ${lanPort()}`}`));
+}
+
+// ---- iPad and iPhone: an opt-in listener on the home network for paired devices only.
+// A device pairs once by opening the link in the QR code shown on the PC; that sets a long-lived,
+// HttpOnly, SameSite=Strict cookie holding the pairing key. Every other request needs that cookie.
+let remoteServer = null;
+const remotePort = () => port + 2;
+const newKey = () => crypto.randomBytes(24).toString('base64url');
+const COOKIE = 'conclave_pair';
+function remoteInfo() {
+  const ip = lanAddress();
+  if (!config.get().remoteKey) config.set({ remoteKey: newKey() });
+  return { on: !!remoteServer, url: ip ? `http://${ip}:${remotePort()}/` : null, pairUrl: remoteServer && ip ? `http://${ip}:${remotePort()}/pair?key=${config.get().remoteKey}` : null };
+}
+function keyMatches(given) {
+  const want = Buffer.from(String(config.get().remoteKey || ''));
+  const got = Buffer.from(String(given || ''));
+  return want.length > 0 && got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+const cookieOf = (req) => Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((x) => x.length === 2))[COOKIE];
+// Host must be this PC's own private address or a .local name (blocks DNS rebinding).
+const remoteHostOk = (host = '') => {
+  const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(host);
+  if (!m || Number(m[2]) !== remotePort()) return false;
+  const h = m[1];
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+(\.\d+)?$/.test(h) || /\.local$/i.test(h);
+};
+const PAIR_PAGE = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Conclave</title>
+<body style="font:17px -apple-system,system-ui,sans-serif;background:#f2f2f7;color:#000;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center">
+<div><h1 style="font-size:22px">Pair this device</h1><p>On the PC running Conclave, open the home screen, find <b>Use on iPad and iPhone</b>, and scan the code with this device's Camera.</p></div></body>`;
+function setRemote(on) {
+  if (!on) { remoteServer?.close(); remoteServer = null; return; }
+  if (remoteServer) return;
+  remoteServer = http.createServer(async (req, res) => {
+    if (!remoteHostOk(req.headers.host)) { res.writeHead(403); return res.end('Forbidden host'); }
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    if (url.pathname === '/pair') {
+      if (!keyMatches(url.searchParams.get('key'))) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end(PAIR_PAGE); }
+      res.writeHead(303, { location: '/', 'set-cookie': `${COOKIE}=${config.get().remoteKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`, 'cache-control': 'no-store' });
+      return res.end();
+    }
+    if (!keyMatches(cookieOf(req))) {
+      if (url.pathname.startsWith('/api/')) return json(res, 401, { error: 'This device is not paired' });
+      res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end(PAIR_PAGE);
+    }
+    try {
+      if (url.pathname.startsWith('/api/')) return await api(req, res, url, { remote: true });
+      if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+      return serveStatic(req, res, url);
+    } catch (e) { if (!res.headersSent) json(res, e.status || 500, { error: e.message || String(e) }); }
+  });
+  remoteServer.on('error', (e) => { console.error(`  iPad/iPhone access could not start: ${e.message}`); remoteServer = null; });
+  remoteServer.listen(remotePort(), '0.0.0.0', () => console.log(`  iPad/iPhone access is on: ${remoteInfo().url || `port ${remotePort()}`} (paired devices only)`));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -249,6 +315,7 @@ server.listen(port, '127.0.0.1', () => {
     try { spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* open it by hand */ }
   }
   if (config.get().lanLobby) setLanLobby(true);
+  if (config.get().remoteAccess) setRemote(true);
   checkProviders(config.get()).then((h) => {
     health = h;
     for (const [id, r] of Object.entries(h)) if (id !== 'demo') console.log(`  ${r.ok ? '✓' : '✗'} ${id}: ${r.ok ? r.version : r.error}`);

@@ -171,6 +171,8 @@ async function renderHome() {
   const roles = style.roles || [];
   const h = STATE.health;
   const tb = draft.settings.timeBoxMin;
+  document.body.classList.remove('in-room', 'menu-open');
+  app.className = 'home-view';
   app.innerHTML = `
   <div class="home">
     <div>
@@ -212,8 +214,8 @@ async function renderHome() {
             <div class="hd">
               <select data-k="provider" style="width:auto">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.id === 'codex' ? 'ChatGPT (Codex)' : p.name)}${h && h[p.id] && !h[p.id].ok ? ' ⚠' : ''}</option>`).join('')}</select>
               <input data-k="name" value="${esc(s.name)}" placeholder="Name (default: ${esc(s.personaId ? getPersona(s.personaId)?.name : s._ph || 'AI')})">
-              <label style="margin:0;display:flex;gap:4px;align-items:center;white-space:nowrap" title="Create and edit files in the project folder"><input type="checkbox" data-k="build" ${s.build ? 'checked' : ''} style="width:auto">Can build</label>
-              <label style="margin:0;display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="radio" name="facil" data-k="facilitator" ${s.facilitator ? 'checked' : ''} style="width:auto">Facilitator</label>
+              <label class="check" title="Create and edit files in the project folder"><input type="checkbox" data-k="build" ${s.build ? 'checked' : ''}>Can build</label>
+              <label class="check"><input type="radio" name="facil" data-k="facilitator" ${s.facilitator ? 'checked' : ''}>Facilitator</label>
               <button class="small danger" data-del="${i}" title="Remove seat">✕</button>
             </div>
             <div class="row">
@@ -260,6 +262,7 @@ async function renderHome() {
         <p class="muted" style="font-size:12px">Each seat runs through its app's command-line program with your own sign-in. Sign in once by running the app in a terminal.</p>
         <button class="small" id="recheck">Check again</button>
       </div>
+      ${pairCard()}
       <div class="card">
         <h2>Save folder</h2>
         <code style="font-size:12px;word-break:break-all">${esc(STATE.config.dataDir)}</code>
@@ -324,6 +327,7 @@ function bindHome() {
     if (b.id === 'addPaste') { readDraft(); const t = $('#docPaste').value.trim(); if (t) { draft.docs.push({ name: `Pasted text ${draft.docs.length + 1}`, content: t }); renderHome(); } return; }
     if (b.id === 'recheck') { b.disabled = true; b.textContent = 'Checking…'; STATE.health = await post('check'); readDraft(); renderHome(); return; }
     if (b.id === 'openDir') { post('open-folder'); return; }
+    if (b.id === 'unpair') { if (!confirm('Unpair every iPad and iPhone? They will need to scan a new code.')) return; await post('remote', { rotate: true }); readDraft(); await loadState(); renderHome(); return; }
     if (b.id === 'convene') {
       readDraft();
       const link = $('#docLink').value.trim();
@@ -341,6 +345,10 @@ function bindHome() {
     }
   };
   $('#styleId').onchange = () => { readDraft(); applyStyleDefaults(getStyle(draft.styleId)); draft.seats.forEach((s) => { s.build = !!getStyle(draft.styleId).build; }); renderHome(); };
+  $('#remoteOn') && ($('#remoteOn').onchange = async (e) => {
+    if (e.target.checked && !confirm('Paired iPads and iPhones on your network will be able to run meetings, browse folders on this PC and let seats build in project folders. Only devices that scan the code can connect. Turn it on?')) { e.target.checked = false; return; }
+    try { await post('remote', { on: e.target.checked }); readDraft(); await loadState(); renderHome(); } catch (err) { toast(err.message, true); }
+  });
   $('#timeoutSec').onchange = () => post('config', { timeoutSec: Number($('#timeoutSec').value) }).catch((e) => toast(e.message, true));
   $('#buildTimeoutSec').onchange = () => post('config', { buildTimeoutSec: Number($('#buildTimeoutSec').value) }).catch((e) => toast(e.message, true));
   $('#importFile').onchange = async (e) => {
@@ -361,6 +369,25 @@ function bindHome() {
       location.hash = `#/m/${res.id}`;
     } catch (err) { toast(err.message, true); }
   };
+}
+
+/** "Use on iPad and iPhone": pairing card, shown only on the PC itself. */
+function pairCard() {
+  if (STATE.remote) return '';
+  const r = STATE.remoteInfo || {};
+  let qr = '';
+  if (r.on && r.pairUrl && window.qrcode) {
+    const q = window.qrcode(0, 'M');
+    q.addData(r.pairUrl);
+    q.make();
+    qr = `<div class="pair-qr">${q.createImgTag(5, 0, 'Pairing code')}</div>`;
+  }
+  return `<div class="card" id="pairCard">
+    <h2>Use on iPad and iPhone</h2>
+    <p class="muted" style="font-size:13px;margin-top:0">Run meetings from an iPad or iPhone on the same Wi-Fi. The AI apps and your files stay on this PC; the device is just the screen. Each device is paired once with the code below.</p>
+    <label class="check" style="margin-bottom:8px"><input type="checkbox" id="remoteOn" ${r.on ? 'checked' : ''}>Allow paired iPads and iPhones on my network</label>
+    ${r.on ? (r.pairUrl ? `<div class="pair">${qr}<div class="grow" style="font-size:14px"><b>Scan with the Camera app</b>, open the link, then tap <b>Share → Add to Home Screen</b> for a full-screen app.<p class="muted" style="font-size:12px;word-break:break-all">${esc(r.pairUrl)}</p><button class="small danger" id="unpair">Unpair all devices</button></div></div>` : '<p class="muted">No Wi-Fi network address was found on this PC.</p>') : ''}
+  </div>`;
 }
 
 async function saveConfig(patch) {
@@ -385,18 +412,30 @@ async function openRoom(id) {
   if (!STATE) await loadState();
   es?.close();
   M = null; lastSeen = 0;
+  document.body.classList.add('in-room');
+  document.body.classList.remove('menu-open');
+  app.className = '';
   app.innerHTML = `
-  <div class="room">
-    <section class="seats" id="seats"></section>
-    <section>
+  <div class="room" data-pane="chat">
+    <section class="seats" id="seats" aria-label="Seats"></section>
+    <section class="main" aria-label="Conversation">
       <div class="statusbar" id="statusbar"></div>
-      <div class="feedwrap"><div id="feed"></div><div class="typing" id="typing"></div></div>
+      <div class="feedwrap"><div id="feed" role="log" aria-live="polite"></div><div class="typing" id="typing"></div></div>
       <div class="composer">
-        <textarea id="input" placeholder="Speak to the room. @Name gives someone the floor, @all addresses everyone. Enter sends, Shift+Enter for a new line."></textarea>
-        <div class="row"><div class="mentions" id="mentions"></div><button class="primary" id="send">Send</button></div>
+        <div class="cin">
+          <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room · @Name gives the floor"></textarea>
+          <button class="primary send" id="send" aria-label="Send">↑</button>
+        </div>
+        <div class="mentions" id="mentions"></div>
       </div>
     </section>
-    <section class="side"><div class="tabs" id="tabs"></div><div class="pane" id="pane"></div></section>
+    <div class="scrim" data-closeside="1"></div>
+    <section class="side" aria-label="Whiteboard and lists"><div class="side-head"><b>Board</b><button class="small" data-closeside="1">Done</button></div><div class="tabs" id="tabs" role="tablist"></div><div class="pane" id="pane"></div></section>
+    <nav class="tabbar" id="tabbar" aria-label="Room">
+      <button data-pane="chat" class="on"><span class="i">💬</span>Chat</button>
+      <button data-pane="seats"><span class="i">👥</span>Seats<span class="badge hidden" id="seatBadge"></span></button>
+      <button data-pane="board"><span class="i">📋</span>Board</button>
+    </nav>
   </div>`;
   bindRoom();
   es = new EventSource(`/api/events?meeting=${encodeURIComponent(id)}`);
@@ -409,15 +448,27 @@ function renderTop() {
   const style = getStyle(M.styleId);
   const open = M.status === 'open';
   topExtra.innerHTML = `
-    <b id="mTitle" style="font-size:15px">${esc(M.title)}</b>
+    <b id="mTitle" class="title">${esc(M.title)}</b>
     <span class="pill ${M.status}">${esc(style?.name || '')} · ${esc(M.status)}</span>
     <span class="grow"></span>
-    <select id="floorSel" style="width:auto" title="Who answers when you speak without @mentioning anyone">${Object.entries(FLOOR_MODES).map(([k, v]) => `<option value="${k}" ${M.settings.floor === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+    <button class="side-btn" id="sideBtn" aria-label="Show the board">📋 Board</button>
+    <button class="more-btn" id="moreBtn" aria-label="More actions" aria-haspopup="true">⋯</button>
+    <div class="menu-scrim" id="menuScrim"></div>
+    <div class="actions" id="actions">
+    <select id="floorSel" title="Who answers when you speak without @mentioning anyone">${Object.entries(FLOOR_MODES).map(([k, v]) => `<option value="${k}" ${M.settings.floor === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
     <button id="voteBtn">🗳 Vote</button>
     <button id="readBtn" title="Read new replies aloud">${autoRead ? '🔊 Auto-read on' : '🔈 Auto-read'}</button>
     <a href="/api/meetings/${M.id}/minutes" target="_blank"><button>Minutes</button></a>
     <button id="saveMin" title="Write the minutes to the save folder now">Save minutes</button>
-    ${open ? '<button id="endBtn" class="danger">Adjourn</button>' : '<button id="resumeBtn" class="primary">Resume</button>'}`;
+    ${open ? '<button id="endBtn" class="danger">Adjourn</button>' : '<button id="resumeBtn" class="primary">Resume</button>'}
+    <button id="menuClose" class="more-close" style="font-weight:600">Cancel</button>
+    </div>`;
+  const closeMenu = () => document.body.classList.remove('menu-open');
+  $('#moreBtn').onclick = () => document.body.classList.add('menu-open');
+  $('#menuScrim').onclick = closeMenu;
+  $('#menuClose').onclick = closeMenu;
+  $('#actions').addEventListener('click', (e) => { if (e.target.closest('button') && e.target.id !== 'moreBtn') setTimeout(closeMenu, 0); });
+  $('#sideBtn').onclick = () => $('.room')?.classList.toggle('side-open');
   $('#floorSel').onchange = (e) => api(`meetings/${M.id}`, { method: 'PATCH', body: { settings: { floor: e.target.value } } });
   $('#voteBtn').onclick = () => openVote();
   $('#readBtn').onclick = () => { autoRead = !autoRead; if (!autoRead) stopReading(); renderTop(); };
@@ -444,7 +495,10 @@ function renderSeats() {
         ${M.workspace ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Read only' : 'Can build'}</button>` : ''}
         ${s.status === 'error' ? `<select class="small" data-swap="${s.id}" style="width:auto;padding:2px" title="Switch this seat to another app">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
       </div></div>`;
-  }).join('') + `<div class="row" style="margin-top:6px">${STATE.providers.map((p) => `<button class="small" data-addseat="${p.id}" style="flex:none">+ ${esc(p.name)}</button>`).join('')}</div>`;
+  }).join('') + `<div class="addseats">${STATE.providers.map((p) => `<button class="small" data-addseat="${p.id}">+ ${esc(p.name)}</button>`).join('')}</div>`;
+  const trouble = M.seats.filter((s) => s.status === 'error').length;
+  const badge = $('#seatBadge');
+  if (badge) { badge.textContent = trouble; badge.classList.toggle('hidden', !trouble); }
   fixAvatars(el);
   const names = M.seats.filter((s) => !s.removed && !s.muted).map((s) => s.name);
   $('#mentions').innerHTML = [...names, 'all'].map((n) => `<button class="small" data-mention="${esc(n)}">@${esc(n)}</button>`).join('');
@@ -538,6 +592,7 @@ function send() {
   const text = input.value.trim();
   if (!text || !M) return;
   input.value = '';
+  autosize(input);
   post(`meetings/${M.id}/say`, { text }).catch((e) => { toast(e.message, true); input.value = text; });
 }
 
@@ -581,13 +636,34 @@ function nextRead() {
     onError: () => {} });
 }
 
+/** Copy without the async clipboard API, which iOS only allows on https pages. */
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).catch(() => {}); return; }
+  const ta = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta);
+  ta.select(); ta.setSelectionRange(0, text.length);
+  try { document.execCommand('copy'); } catch { /* nothing to do */ }
+  ta.remove();
+}
+
+/** Grow the composer with its text, like Messages. */
+function autosize(el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, window.innerHeight * 0.3)}px`; }
+
 function bindRoom() {
   const input = $('#input');
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  input.addEventListener('input', () => autosize(input));
   $('#send').onclick = send;
   app.onclick = async (e) => {
     const t = e.target;
-    const b = t.closest('button, a[data-goto], a[data-openws]');
+    const b = t.closest('button, a[data-goto], a[data-openws], [data-closeside]');
+    // touch screens: tap a message to show its tools (read aloud, copy); tap again to hide
+    if (!b && matchMedia('(hover: none)').matches && !t.closest('a, textarea, input, select')) {
+      const msg = t.closest('#feed .msg[data-id]');
+      $$('#feed .msg.sel').forEach((x) => { if (x !== msg) x.classList.remove('sel'); });
+      if (msg && msg.querySelector('.mtools')) msg.classList.toggle('sel');
+    }
     if (!b || !M) return;
     const d = b.dataset;
     try {
@@ -600,7 +676,9 @@ function bindRoom() {
       else if (d.addseat) { const name = prompt('Name for the new seat (optional):', ''); if (name === null) return; const role = prompt('Role:', 'Participant') || 'Participant'; await post(`meetings/${M.id}/add-seat`, { provider: d.addseat, name, role }); }
       else if (d.more) { expanded.has(d.more) ? expanded.delete(d.more) : expanded.add(d.more); renderFeed(); }
       else if (d.read) { stopReading(); enqueueRead(d.read); }
-      else if (d.copy) { await navigator.clipboard.writeText(M.transcript.find((x) => x.id === d.copy)?.text || ''); toast('Copied'); }
+      else if (d.copy) { copyText(M.transcript.find((x) => x.id === d.copy)?.text || ''); toast('Copied'); }
+      else if (d.pane) { $('.room').dataset.pane = d.pane; $$('#tabbar button').forEach((x) => x.classList.toggle('on', x.dataset.pane === d.pane)); if (d.pane === 'chat') { const f = $('#feed'); f.scrollTop = f.scrollHeight; } }
+      else if (d.closeside) $('.room')?.classList.remove('side-open');
       else if (d.tab) { sideTab = d.tab; renderSide(); }
       else if (d.putvote) openVote(M.motions.find((o) => o.id === d.putvote));
       else if (d.reballot) openVote(null, M.votes.find((v) => v.id === d.reballot));
@@ -630,5 +708,14 @@ async function route() {
   if (STATE) renderHome();
   if (STATE && !STATE.health) setTimeout(async () => { STATE.health = (await loadState()).health; if (!location.hash.startsWith('#/m/') && STATE.health) { readDraft(); renderHome(); } }, 2500);
 }
+function fitViewport() {
+  const vv = window.visualViewport;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(vv ? vv.height : window.innerHeight)}px`);
+  if (vv && vv.offsetTop) window.scrollTo(0, 0);
+}
+window.visualViewport?.addEventListener('resize', fitViewport);
+window.visualViewport?.addEventListener('scroll', fitViewport);
+window.addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
+fitViewport();
 window.addEventListener('hashchange', route);
 route();

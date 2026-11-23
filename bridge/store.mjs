@@ -49,7 +49,7 @@ export class Config {
   }
   get() { return this.data; }
   set(patch) {
-    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby'];
+    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby', 'remoteAccess', 'remoteKey'];
     for (const k of allowed) if (k in patch) this.data[k] = patch[k];
     this.data.timeoutSec = Math.max(30, Math.min(1800, Number(this.data.timeoutSec) || 240));
     this.data.buildTimeoutSec = Math.max(60, Math.min(7200, Number(this.data.buildTimeoutSec) || 1200));

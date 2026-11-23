@@ -23,4 +23,8 @@ the program behind them, so multi-line prompts never pass through cmd.exe) follo
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 > OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Conclave is not affiliated with Anthropic, OpenAI or Google. Product names belong to their owners.
+The pairing QR code is drawn by **qrcode-generator** by Kazuhiko Arase
+(`public/vendor/qrcode.js`, https://github.com/kazuhikoarase/qrcode-generator), MIT License,
+Copyright (c) 2009 Kazuhiko Arase. "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+Conclave is not affiliated with Anthropic, OpenAI, Google or Apple. Product names belong to their owners.
