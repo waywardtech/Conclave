@@ -1,0 +1,22 @@
+name: Feature or format idea
+description: Suggest a feature, or a new meeting format
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would it help you do?
+      description: The meeting or situation, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: For a new format, describe the room, the roles around the table, and its rules of engagement.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Fits the project
+      options:
+        - label: It works within the safety boundaries in AGENTS.md (read-only talk turns, no shell for build seats, local by default)

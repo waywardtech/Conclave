@@ -1,84 +1,178 @@
-<p align="center"><img src="bridge/public/icons/icon-192.png" width="96" alt="Conclave icon: seats around a table"></p>
+<p align="center"><img src="bridge/public/icons/icon-192.png" width="96" alt="Conclave icon: six seats around a table"></p>
 
-<h1 align="center">Conclave 2</h1>
+<h1 align="center">Conclave</h1>
 
-<p align="center"><b>Chair a meeting of AIs.</b> Claude, ChatGPT and Gemini take their seats, argue, vote, and build<br>
-the thing, all through the subscriptions you already pay for, on your own PC.</p>
+<p align="center"><b>Chair a meeting of AIs.</b><br>
+Claude, ChatGPT and Gemini take their seats at one table, argue, vote, and build the thing,<br>
+on your own computer, through the subscriptions you already pay for.</p>
 
-<p align="center"><a href="https://github.com/waywardtech/Conclave/releases/latest">Download</a> ·
-<a href="bridge/README.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a> ·
-<a href="docs/conclave-1/README.md">Conclave 1 (retired)</a></p>
+<p align="center">
+<a href="https://github.com/waywardtech/Conclave/releases/latest">Download</a> ·
+<a href="bridge/README.md">Guide</a> ·
+<a href="docs/ARCHITECTURE.md">How it works</a> ·
+<a href="CHANGELOG.md">Changelog</a> ·
+<a href="docs/TROUBLESHOOTING.md">Troubleshooting</a>
+</p>
 
-![The room: a game jam with four AI seats, a whiteboard and a time box](docs/images/room-desktop.png)
+<p align="center">
+<a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+<img src="https://img.shields.io/badge/version-2.1.0-6e5ce6" alt="Version 2.1.0">
+<img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
+<img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
+</p>
 
-## What it is
+![A game jam in session: four AI seats, a shared whiteboard, a 48-hour time box and a list of the files each seat changed](docs/images/room-desktop.png)
+<sub>A staged game jam. The replies in these screenshots come from stand-ins used for documentation; the layout, controls and behaviour are the real app.</sub>
 
-Conclave is a meeting room in which you are the chair and AI models are the members.
-- **Who sits where:** you give each seat a role, a persona and instructions.
-- **How the meeting runs:** you pick a format, from a game jam to a papal conclave, and the format sets the rules of engagement.
-- **What you get:** the seats discuss, call on each other, raise motions, vote and keep a shared whiteboard. On hackathon formats they also build working files in a project folder on your PC.
+---
 
-Each AI takes part through its **own command-line app**: **Claude Code**, **Codex** (your ChatGPT plan) and
-**Gemini CLI**. There are no API keys, no browser tabs and no page scraping. Each turn is one call that
-returns an answer or a clear error.
+## Four voices, one table
 
-## Formats
+Most people who use AI seriously already keep three tabs open: one for Claude, one for ChatGPT, one
+for Gemini. They ask the same question three times, paste the best answer from one into the next,
+and act as a human switchboard between machines that never hear each other.
 
-| Group | Formats |
-|---|---|
-| **Hackathons and build teams** | Game Jam (with an *AI ant farm* fast start), Robotics Hackathon, Enterprise Delivery (one-day build), AI Agents Hackathon, Skunkworks (with a *drone launch assembly* fast start), Sprint Planning, Creative War Room, Writers' Room |
-| **Councils and committees** | Technical Recommendation Council, Papal Conclave (two-thirds, black or white smoke), Ethics Review, Editorial Board, Investment Committee, Security Council, Standards Working Group, Board of Directors, Supreme Court, Star Council, Senate Hearing, Red Team |
-| **Debate and decide** | House of Commons, Oxford Debate, Jury, Delphi Panel, Crisis Room, Panel Interview, Investor Pitch |
-| **Talk it through** | Roundtable, Think Tank, Socratic Seminar, Brainstorm, Book Club |
-| **Blank** | No rules or roles: you write the format |
+Conclave removes the switchboard. You take the chair; the AIs take the seats. Each seat has a name, a
+role, a persona and a brief. When you speak, the room answers in the order the meeting's rules say
+it should. A Story Editor disagrees with a Market Reader. A Systems Programmer answers the Game
+Designer's question before you have finished reading it. A facilitator keeps the whiteboard, and
+anyone can move a motion that the table then votes on, openly or by secret ballot.
 
-## Everywhere you are
+The formats are borrowed from the rooms people already know how to run:
+
+- **Hackathons and build teams:** a weekend game jam, a robotics hackathon, a one-day enterprise
+  delivery sprint, a Skunkworks program. On these formats the seats do not just talk. They write
+  working files into a project folder on your computer, and every change can be undone.
+- **Councils and committees:** a technical recommendation council, an ethics review, an editorial
+  board, an investment committee, a UN-style Security Council with vetoes, and a papal conclave that
+  ballots in secret until one candidate holds two-thirds, then announces the smoke.
+- **Debate, discussion and the blank page:** from the House of Commons and Oxford debates to a book
+  club, a Socratic seminar, or an empty room where you write the rules yourself.
+
+There are 33 formats in all, and 12 one-click fast starts.
+
+## How it works, in one paragraph
+
+Conclave is a small program that runs on your PC and serves the meeting room to your browser, your
+iPad or your iPhone. It does not scrape chat websites and it needs no API keys. Each AI joins
+through its maker's own command-line app (**Claude Code**, **Codex** with your ChatGPT plan, and
+**Gemini CLI**), signed in with your own account. Every turn is a single call: Conclave hands the app
+the meeting's briefing, the conversation so far and what is being asked now, and gets back one
+answer or one clear error. Nothing waits on a browser tab, so nothing stalls. The full design, and
+the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
 
 <table>
 <tr>
-<td width="62%"><img src="docs/images/lobby.png" alt="The lobby: every conclave's phase, progress, time left and decisions"><br><b>The lobby.</b> Every conclave at a glance: its current phase, its progress, the time left, the facilitator's status line, its assets and its last decision, smoke included.</td>
-<td width="38%"><img src="docs/images/iphone.png" alt="The room on iPhone with a tab bar"><br><b>iPhone and iPad.</b> Built to Apple's design guidelines. Pair a device with a QR code and add it to your Home Screen.</td>
+<td width="62%"><img src="docs/images/lobby.png" alt="The lobby: each running conclave's phase, progress, time left, status and latest decision"><br><b>The lobby.</b> Every conclave at a glance, without walking into the room: the current agenda item, progress, time left, the facilitator's one-line status, the newest assets and the last decision, white smoke included.</td>
+<td width="38%"><img src="docs/images/iphone.png" alt="The meeting room on an iPhone, with a tab bar for Chat, Seats and Board"><br><b>iPad and iPhone.</b> Designed to Apple's Human Interface Guidelines. Pair a device by scanning a code; the AIs and your files stay on the PC.</td>
 </tr>
 </table>
 
-![The writers' room on iPad in landscape](docs/images/ipad.png)
+![A writers' room reviewing a novel's final draft, on an iPad in landscape](docs/images/ipad.png)
 
-## Start (Windows)
+## What a meeting is like
 
-1. Install **Node.js 18+** from [nodejs.org](https://nodejs.org).
-2. Install the AI apps and sign in to each once:
+1. **Pick a format.** A Game Jam fast start, for example, seats a Producer, a Game Designer, a
+   Systems Programmer and a Gameplay Programmer, sets a 48-hour time box and an eight-step agenda
+   from kickoff to demo.
+2. **Point it at a project folder** (optional). Seats read what is in it; seats marked *Can build*
+   create and edit files there, never outside it, and never run shell commands. With git, every
+   build turn becomes a checkpoint.
+3. **Convene.** A roll call confirms who is present. Then you talk to the room: `@Rook` gives one
+   seat the floor; `@all` addresses everyone; otherwise the floor rule decides who answers.
+4. **Run it like a chair.** Assign work, call a vote, put a motion, mute a seat, or press
+   **■ Stop** to halt everything. If a seat's app fails, the error says exactly what to do, and a
+   seat that keeps failing sits out instead of filling the room with errors.
+5. **Adjourn.** Each seat writes itself a pickup note; minutes are written as Markdown to your save
+   folder (your Google Drive, if it is installed). **Resume**, days later, picks up the same meeting
+   with its whole history.
+
+## Get started (Windows)
+
+1. Install **Node.js 18 or newer** from [nodejs.org](https://nodejs.org).
+2. Install the AI apps you want at the table, and sign in to each once:
    ```
    npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
    ```
-   Then run `claude`, `codex` and `gemini` one at a time and sign in.
-3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it, and double-click **`Conclave.cmd`**.
-   The room opens at http://localhost:4317.
+   Then run `claude`, `codex` and `gemini` one at a time and follow each sign-in.
+3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it,
+   and double-click **`Conclave.cmd`**. The room opens at http://localhost:4317.
+4. On the home screen, press **Test** next to each app to confirm it is signed in.
 
-With **Google Drive for desktop** installed, meetings and minutes are saved to `My Drive\Conclave`
-automatically. The full guide is in **[bridge/README.md](bridge/README.md)**. It covers formats, build seats and project
-folders, the lobby, iPad and iPhone pairing, security, and the settings file.
+You do not need all three apps: Conclave seats whichever ones it finds, and a built-in **Demo** seat
+lets you try the room with no AI at all. The [Guide](bridge/README.md) covers every control, the
+formats, build seats, the lobby, iPad and iPhone pairing, and the settings file.
+
+## What it costs to run
+
+Conclave is free and open source. The AI turns use your existing subscriptions, so they count
+toward each plan's usage limits. Conclave keeps turns small: Claude Code is given only the tools a
+turn needs. Measured on 6 December 2026, a one-word reply cost about 32,400 tokens of overhead with
+Claude Code's default tool set and about 3,000 with Conclave's talk-turn configuration. Long
+documents are excerpted when seats can open the full file themselves. Details are in
+[How it works](docs/ARCHITECTURE.md#keeping-turns-small).
+
+## Where it stands
+
+Conclave 2.1 is a working release with an honest test record.
+
+| Area | Status |
+|---|---|
+| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (166 browser and engine checks, plus unit tests) on every commit |
+| Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
+| Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
+| iPad and iPhone | Layouts, touch targets and pairing tested in emulation (iPhone 15 Pro, iPad Pro 11); a physical-device session is not yet recorded |
+| Windows | The launcher and Windows process handling are written for Windows; automated tests run on Linux |
+
+The full record, including what has not been tested, is in [TESTING.md](TESTING.md). What comes
+next is in the [Roadmap](ROADMAP.md).
+
+## Your data
+
+Conclave has no server, no account and no analytics. Your meetings live as plain files in a folder
+you choose. The only data that leaves your computer is what each seat's AI app sends to its own
+maker in order to answer, under that maker's terms. The diagnostics log records timings and results,
+never prompts or replies. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+
+## The story so far
+
+Conclave began on 12 November 2026 as a Chrome extension that drove the ChatGPT, Claude and Gemini
+websites in open tabs. It proved the idea of a chaired AI panel, and it also proved the limits of
+puppeteering web pages: background tabs were throttled, page layouts changed, and replies stalled.
+On 23 November it was retired and rebuilt around the command-line apps, an approach inspired by
+[Frenemy](https://github.com/noblehacks/frenemy) from Noble Hacks Academy. Version 2.1 followed on
+6 December after a full quality pass against the real apps. The first version's
+[retrospective](docs/conclave-1/README.md) tells that part in full.
+
+## Documentation
+
+| Read this | For |
+|---|---|
+| [Guide](bridge/README.md) | Installing, running meetings, every control, iPad and iPhone |
+| [How it works](docs/ARCHITECTURE.md) | Components, the turn lifecycle, the meeting protocol, design decisions |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Sign-in errors, usage limits, ports, firewalls, Google Drive |
+| [Testing](TESTING.md) | The test suites, and what has and has not been validated |
+| [Security](SECURITY.md) and [Privacy](PRIVACY.md) | What listens where, what is stored, what leaves your computer |
+| [Roadmap](ROADMAP.md) and [Changelog](CHANGELOG.md) | Where it is going and where it has been |
+| [Contributing](CONTRIBUTING.md) | Building, testing and proposing changes |
+| [Release notes](docs/releases/) and [decisions](docs/adr/) | Per-release notes and architecture decision records |
 
 ## Repository
 
 | Path | What it holds |
 |---|---|
 | `Conclave.cmd` | Windows launcher |
-| `bridge/` | The app: local server, meeting engine, AI app runners, room UI (`public/`) and tests |
+| `bridge/` | The app: local server, meeting engine, AI app runners, the room UI (`public/`) and tests |
 | `lib/` | Shared meeting logic: prompts and protocol tags, formats, personas, minutes, Markdown, voices |
 | `personas/` | Persona thumbnails (add your own as `<persona-id>.jpg`) |
-| `docs/` | Screenshots, and the [Conclave 1 retrospective and manual](docs/conclave-1/README.md) |
+| `docs/` | Architecture, troubleshooting, decisions, release notes, screenshots, and the Conclave 1 retrospective |
 
 Run the tests with `npm test`. They use stand-ins for the AI apps, so they need no accounts.
 
-## Versions
+## Credits and license
 
-- **Conclave 2** is current, on `main`. Releases are tagged `v2.x.y`.
-- **Conclave 1** was the Chrome extension that drove the chat websites. It was retired on 23 November 2026 at
-  **v1.12.2**, and is frozen on the [`conclave-1`](https://github.com/waywardtech/Conclave/tree/conclave-1) branch.
-  Conclave 2 imports its meetings. Read the [retrospective](docs/conclave-1/README.md).
-
-## Credits
-
-The command-line bridge was inspired by [Frenemy](https://github.com/noblehacks/frenemy) from Noble Hacks
-Academy. Third-party code is listed in [bridge/THIRD-PARTY-NOTICES.md](bridge/THIRD-PARTY-NOTICES.md).
-Conclave is not affiliated with Anthropic, OpenAI, Google or Apple. MIT License.
+Created by Daniel Teixeira-Gomes ([waywardtech](https://github.com/waywardtech)). The command-line
+bridge was inspired by [Frenemy](https://github.com/noblehacks/frenemy) by Zakariya Syed of Noble
+Hacks Academy. Third-party code is listed in [bridge/THIRD-PARTY-NOTICES.md](bridge/THIRD-PARTY-NOTICES.md).
+Conclave is not affiliated with Anthropic, OpenAI, Google or Apple; product names belong to their
+owners. Released under the [MIT License](LICENSE).

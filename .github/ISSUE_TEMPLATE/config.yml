@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/waywardtech/Conclave/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Troubleshooting guide
+    url: https://github.com/waywardtech/Conclave/blob/main/docs/TROUBLESHOOTING.md
+    about: Sign-in errors, usage limits, ports, firewalls and Google Drive.

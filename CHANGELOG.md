@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: documentation for a public release
+
+- A rewritten README for a general reader, with an honest validation table and fresh screenshots.
+- New: [How it works](docs/ARCHITECTURE.md), [Troubleshooting](docs/TROUBLESHOOTING.md),
+  [Testing](TESTING.md), [Security](SECURITY.md), [Privacy](PRIVACY.md), [Roadmap](ROADMAP.md),
+  [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [AGENTS.md](AGENTS.md),
+  [article notes](ARTICLE_NOTES.md), [architecture decision records](docs/adr/) and
+  [per-release notes](docs/releases/).
+- Issue and pull request templates, and a release workflow that tests the tagged code and attaches
+  `Conclave-<version>.zip` to each published release automatically.
+
 ## 2.1.0 (6 December 2026): quality-of-life and robustness pass
 
 Checked against the real apps (Claude Code 2.1, Codex CLI 0.174, Gemini CLI 0.72).

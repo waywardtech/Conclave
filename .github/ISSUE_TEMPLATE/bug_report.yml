@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Conclave did not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please check [Troubleshooting](https://github.com/waywardtech/Conclave/blob/main/docs/TROUBLESHOOTING.md) first. Do not paste meeting content you would not want public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Conclave version
+      description: Shown in the Conclave window when it starts (for example 2.1.0).
+    validations:
+      required: true
+  - type: textarea
+    id: apps
+    attributes:
+      label: AI apps and versions
+      description: From the home screen's "AI apps on this computer" card.
+      placeholder: "Claude Code 2.1.337, Codex 0.174.0, Gemini CLI 0.72.0"
+  - type: dropdown
+    id: device
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options: [Windows PC, Mac, Linux, iPhone, iPad, Network lobby]
+  - type: textarea
+    id: error
+    attributes:
+      label: Error text and log lines
+      description: The error on the seat card, and any matching lines from the diagnostics log (logs/conclave.log, which never contains prompts or replies).
+      render: text
