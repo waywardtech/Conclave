@@ -84,8 +84,8 @@ try {
 
   await page.goto(BASE);
   await page.waitForSelector('#convene');
-  for (let i = 0; i < 40 && !(await page.$('.health li span[style*="ok"]')); i++) { await sleep(250); if (i === 12) await page.click('#recheck'); }
-  check('home shows the three apps as found', (await page.$$('.health li span[style*="ok"]')).length === 3);
+  for (let i = 0; i < 40 && !(await page.$('.health .hl .ok-text')); i++) { await sleep(250); if (i === 12) await page.click('#recheck'); }
+  check('home shows the three apps as found', (await page.$$('.health .hl .ok-text')).length === 3);
   await page.click('[data-tpl="final-draft"]');
   const seats = await page.$$eval('.seat-edit select[data-k="provider"]', (els) => els.map((e) => e.value));
   check('template seats are spread across the apps', new Set(seats).size === 3 && seats.length === 4, seats.join(','));
@@ -164,7 +164,7 @@ try {
   check('adjourn collects pickup notes from every seat', await waitFeed(/Pickup notes saved for 4 of 4/, 40000));
   const minutes = fs.readdirSync(path.join(dataDir, 'minutes'));
   const md = fs.readFileSync(path.join(dataDir, 'minutes', minutes[0]), 'utf8');
-  check('minutes are written to the save folder', minutes.length === 1 && /## Pickup notes/.test(md) && /## Decisions/.test(md), minutes[0]);
+  check('minutes are written to the save folder', minutes.length === 1 && /## Participant pickup notes/.test(md) && /## Decisions & votes/.test(md), minutes[0]);
   await sleep(600);
   check('the meeting file is saved in the folder', fs.readdirSync(path.join(dataDir, 'meetings')).length === 1);
 

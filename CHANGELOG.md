@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.1.0 (6 December 2026): quality-of-life and robustness pass
+
+Checked against the real apps (Claude Code 2.1, Codex CLI 0.174, Gemini CLI 0.72).
+
+- **Lighter Claude turns:** Claude Code now gets only the tools a turn needs. Its full tool set
+  added about 30,000 tokens to every call; a talk turn is now about 3,000, so meetings use far less
+  of your plan. Long documents are excerpted when seats can open the full file in the project folder.
+- **Clear errors:** each app's real "not signed in" and usage-limit failures are explained with what
+  to do (for example "run `codex` once and sign in"), without progress noise or raw JSON. Gemini is
+  read through its JSON output. **Test** on the home screen checks each app's sign-in with a one-word prompt.
+- **Stop:** one button cancels every running turn and everything queued, in rounds, votes and cross-talk.
+- **Seats that keep failing sit out** after two failed turns in a row (or at once if the app is
+  missing), so a round no longer fills with the same error. Retry, **Bring back**, switching app or an @mention brings them back.
+- **Build turns** list the files they added, changed or deleted, and **Undo these changes** reverses a turn with `git revert`.
+- **A calmer room:** only what changed is redrawn, so a selection, an open file list, a half-typed
+  agenda item or an unsaved whiteboard edit is never swept away while seats reply. Scrolled-up
+  readers get a **↓ new messages** button; the tab title counts unread replies; optional desktop
+  notifications; a banner if the connection to the PC drops.
+- **New sheets:** Assign with a multi-line brief, Add a seat (app, name, role, persona), meeting
+  Settings mid-meeting (title, time box, words, voting rule), Minutes inside the app, and **Reuse setup**.
+- **Home screen:** the setup survives a reload, picking a format scrolls to its setup, Convene stays
+  in a bar at the bottom, seats can be reordered, a facilitator is optional, links have their own Add
+  button, and recent project folders appear in the folder picker.
+- **Fixes:**
+  - "Two-thirds" from the vote dialog now carries with exactly two-thirds of the ballots (it needed slightly more).
+  - The minutes record each decision as announced, so a failed two-thirds vote is not written as "Carried".
+  - Conclave 2 minutes import back with their seats, apps, facilitator, style, whiteboard and conversation.
+  - A facilitator can move the agenda on only one step per reply.
+  - A meeting deleted while a seat was working no longer comes back after a restart.
+  - Adjourn finishes and says so even when the save folder is unavailable; saves retry when Google Drive briefly locks a file.
+  - Git checkpoints no longer pause the whole bridge, skip commit hooks and signing prompts, and report what changed.
+  - Opening a folder or the browser can no longer crash the bridge on a computer without a handler.
+  - Closing the window stops any AI app still running and saves first; starting Conclave twice just opens the room.
+  - The cross-talk cap is shared by the whole exchange that follows one message.
+  - Text follows the iPhone and iPad text-size setting; iPhone in landscape keeps the tab bar.
+  - On a paired iPhone or iPad, PC-only settings (opening folders, the network lobby) are hidden.
+- **Diagnostics log** of each call's app, time and result (never prompts or replies), linked from the Save folder card.
+
 ## 2.0.0 (23 November 2026): Conclave 2
 
 A new bridge. Seats take part through each AI's own command-line app instead of browser tabs.

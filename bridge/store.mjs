@@ -48,8 +48,16 @@ export class Config {
     if (!this.data.dataDir) { this.data.dataDir = defaultDataDir(); this.write(); }
   }
   get() { return this.data; }
+  /** Folder for the diagnostics log, next to config.json. */
+  get logDir() { return path.join(path.dirname(this.file), 'logs'); }
+  /** Remember a project folder for the picker's quick list (most recent first, at most 8). */
+  rememberFolder(dir) {
+    if (!dir) return;
+    const list = [dir, ...(this.data.recentFolders || []).filter((d) => d !== dir)].slice(0, 8);
+    this.set({ recentFolders: list });
+  }
   set(patch) {
-    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby', 'remoteAccess', 'remoteKey'];
+    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby', 'remoteAccess', 'remoteKey', 'recentFolders'];
     for (const k of allowed) if (k in patch) this.data[k] = patch[k];
     this.data.timeoutSec = Math.max(30, Math.min(1800, Number(this.data.timeoutSec) || 240));
     this.data.buildTimeoutSec = Math.max(60, Math.min(7200, Number(this.data.buildTimeoutSec) || 1200));
@@ -91,14 +99,25 @@ export class Store {
   }
   saveNow(m) {
     this.timers.delete(m.id);
+    if (m.deleted) return;
     try {
       fs.mkdirSync(this.meetingsDir, { recursive: true });
       const file = path.join(this.meetingsDir, `${m.id}.json`);
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(m, null, 1));
-      fs.renameSync(tmp, file);
+      // Google Drive for desktop (and antivirus) can hold a file for a moment while it syncs it
+      for (let i = 0; ; i++) {
+        try { fs.renameSync(tmp, file); break; } catch (e) {
+          if (i >= 5 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (i + 1));
+        }
+      }
       this.lastError = null;
-    } catch (e) { this.lastError = `Could not save to ${this.meetingsDir}: ${e.message}`; }
+    } catch (e) {
+      this.lastError = `Could not save to ${this.meetingsDir}: ${e.message}`;
+      // try again shortly, so a brief lock or a Drive folder that comes back online does not lose the meeting
+      if (!this.timers.has(m.id)) this.timers.set(m.id, setTimeout(() => this.saveNow(m), 5000));
+    }
   }
   flush(meetings) { for (const m of meetings) if (this.timers.has(m.id)) { clearTimeout(this.timers.get(m.id)); this.saveNow(m); } }
   remove(id) {

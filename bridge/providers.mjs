@@ -1,26 +1,63 @@
 // The AI apps Conclave can seat. Each provider turns one prompt into one answer by running the
 // app's official command-line program, signed in with your own subscription. No API keys, no browser.
 //
-// Every provider runs read-only: file-editing and shell tools are turned off, and each seat runs
-// in its own empty work folder so it cannot read your projects.
+// What a seat may do with files is set per turn by `files`:
+//   'none'  no project folder: the app runs in an empty work folder and gets no file tools
+//   'read'  the app runs in the project folder and may read it, never change it
+//   'write' a build turn: the app may create and edit files in the project folder (never run a shell)
+// Flags were checked against Claude Code 2.1, Codex CLI 0.174 and Gemini CLI 0.72.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveBin, runCli } from './spawn.mjs';
 
 const tmpFile = (tag) => path.join(os.tmpdir(), `conclave-${tag}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`);
-const firstLine = (s = '') => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-3).join(' ').slice(0, 400);
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+// lines that are progress chatter, not the reason something failed
+const NOISE = /^(connecting\.\.\.|reconnecting\.\.\.|loaded cached credentials\.?|data collection is disabled\.?|\[codex\]|thinking\.\.\.)/i;
+
+/** The most useful line or two of an app's error output: no colour codes, no progress chatter, no repeats. */
+export function cleanError(...texts) {
+  for (const t of texts) {
+    if (!t || !t.trim()) continue;
+    const lines = t.replace(ANSI, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+      .map((l) => l.replace(/^(ERROR|Error|error):\s*(Reconnecting\.\.\.\s*\d+\/\d+)?\s*/, (m, a, b) => (b ? '' : m)))
+      .filter((l) => l && !NOISE.test(l) && !/^(ERROR:\s*)?Reconnecting\.\.\./i.test(l));
+    if (!lines.length) continue;
+    const uniq = lines.filter((l, i) => lines.indexOf(l) === i);
+    const errs = uniq.filter((l) => /error|fail|denied|unauthori|forbidden|invalid|limit|not (found|logged|signed)|please/i.test(l));
+    const pick = (errs.length ? errs : uniq).slice(-2).join(' · ');
+    return pick.length > 320 ? pick.slice(0, 317) + '…' : pick;
+  }
+  return '';
+}
+
+/** Turn an app's error into something a person can act on. */
+export function explain(p, msg = '') {
+  if (/401|unauthori[sz]ed|not logged in|log ?in|sign ?in|auth method|authenticat|credential|api key|missing bearer/i.test(msg)) {
+    return `${msg} · ${p.app} is not signed in on this computer: open a terminal, run \`${p.cmd}\` once and sign in.`;
+  }
+  if (/usage limit|rate limit|quota|429|resource.?exhausted|too many requests|limit reached/i.test(msg)) {
+    return `${msg} · ${p.app} has hit a usage limit. Try again later, or switch this seat to another app.`;
+  }
+  return msg;
+}
+
+// A line added to Claude Code's own instructions so a talk turn reads as a meeting, not a coding task.
+const CLAUDE_MEETING = 'In this session you are a participant in a multi-party meeting relayed by an app called Conclave, not a coding assistant. Follow the meeting briefing and instructions in the user message exactly.';
+const CLAUDE_TOOLS = { none: '', read: 'Read,Glob,Grep', write: 'Read,Edit,Write,Glob,Grep' };
 
 export const PROVIDERS = {
   claude: {
     id: 'claude', name: 'Claude', app: 'Claude Code', cmd: 'claude', color: '#d97757',
     install: 'npm install -g @anthropic-ai/claude-code   then run: claude   (sign in once)',
-    // lean = only long-standing flags, used if this version of the app rejects a newer one
-    // build = may create and edit files in its working directory (the project folder); never shell
-    args: ({ model, lean, build }) => [
+    // lean = only long-standing flags, used if this version of the app rejects a newer one.
+    // --tools keeps each call small: Claude Code's full tool set adds ~30k tokens to every turn.
+    args: ({ model, lean, files }) => [
       '-p', '--output-format', 'json',
-      ...(lean ? [] : ['--safe-mode', '--strict-mcp-config']),
-      ...(build ? ['--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash', 'WebFetch', 'WebSearch']
+      ...(lean ? [] : ['--safe-mode', '--strict-mcp-config', '--tools', CLAUDE_TOOLS[files] ?? '']),
+      ...(lean || files === 'write' ? [] : ['--append-system-prompt', CLAUDE_MEETING]),
+      ...(files === 'write' ? ['--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash', 'WebFetch', 'WebSearch']
         : ['--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch']),
       ...(model ? ['--model', model] : []),
     ],
@@ -41,8 +78,8 @@ export const PROVIDERS = {
   codex: {
     id: 'codex', name: 'ChatGPT', app: 'Codex', cmd: 'codex', color: '#10a37f',
     install: 'npm install -g @openai/codex   then run: codex   (sign in with ChatGPT once)',
-    args: ({ model, outFile, lean, build }) => [
-      'exec', '--sandbox', build ? 'workspace-write' : 'read-only', '--skip-git-repo-check', ...(lean ? [] : ['--color', 'never']),
+    args: ({ model, outFile, lean, files }) => [
+      'exec', '--sandbox', files === 'write' ? 'workspace-write' : 'read-only', '--skip-git-repo-check', ...(lean ? [] : ['--color', 'never']),
       '--output-last-message', outFile,
       ...(model ? ['-m', model] : []),
       '-',
@@ -51,19 +88,36 @@ export const PROVIDERS = {
     parse(res, outFile) {
       let text = '';
       try { text = fs.readFileSync(outFile, 'utf8').trim(); } catch { /* no file written */ }
-      if (!text) text = res.stdout.trim();
+      if (!text && res.code === 0) text = res.stdout.trim();
       return text ? { text } : { error: null };
     },
   },
   gemini: {
     id: 'gemini', name: 'Gemini', app: 'Gemini CLI', cmd: 'gemini', color: '#4f8ef7',
     install: 'npm install -g @google/gemini-cli   then run: gemini   (sign in with Google once)',
-    args: ({ model, lean, build }) => [...(build && !lean ? ['--approval-mode', 'auto_edit'] : []), ...(model ? ['-m', model] : [])],
+    // Headless Gemini refuses any tool that needs approval, so talk turns cannot change files;
+    // auto_edit lets build turns edit files while shell commands stay refused.
+    args: ({ model, lean, files }) => [
+      ...(lean ? [] : ['--output-format', 'json']),
+      ...(files === 'write' && !lean ? ['--approval-mode', 'auto_edit'] : []),
+      ...(model ? ['-m', model] : []),
+    ],
     parse(res) {
-      const text = res.stdout
-        .split(/\r?\n/)
-        .filter((l) => !/^(Loaded cached credentials\.?|Data collection is disabled\.?)$/i.test(l.trim()))
-        .join('\n').trim();
+      // JSON output: {response} on success, {error:{message}} on failure (failures go to stderr)
+      for (const out of [res.stdout, res.stderr]) {
+        const t = (out || '').trim();
+        const start = t.indexOf('{');
+        if (start < 0) continue;
+        try {
+          const data = JSON.parse(t.slice(start));
+          if (data && typeof data === 'object' && ('response' in data || 'error' in data)) {
+            if (data.error) return { error: String(data.error.message || data.error.type || 'Gemini failed') };
+            if (typeof data.response === 'string' && data.response.trim()) return { text: data.response.trim() };
+            return { error: 'Gemini returned no answer' };
+          }
+        } catch { /* not JSON: plain text output from an older version */ }
+      }
+      const text = (res.stdout || '').split(/\r?\n/).filter((l) => !NOISE.test(l.trim())).join('\n').trim();
       return text ? { text } : { error: null };
     },
   },
@@ -93,8 +147,8 @@ export async function checkProviders(config = {}) {
     if (!bin) { out[p.id] = { ok: false, error: `${p.app} was not found. Install: ${p.install}` }; return; }
     const r = await runCli({ bin, args: ['--version'], timeoutMs: 30000 });
     out[p.id] = r.code === 0
-      ? { ok: true, bin, version: firstLine(r.stdout || r.stderr) }
-      : { ok: false, bin, error: `${p.app} did not start (${r.timedOut ? 'timed out' : 'exit ' + r.code}): ${firstLine(r.stderr || r.stdout)}` };
+      ? { ok: true, bin, version: cleanError(r.stdout, r.stderr).split(' · ')[0] }
+      : { ok: false, bin, error: `${p.app} did not start (${r.timedOut ? 'timed out' : 'exit ' + r.code}): ${cleanError(r.stderr, r.stdout)}` };
   }));
   return out;
 }
@@ -103,7 +157,7 @@ export async function checkProviders(config = {}) {
  * Ask one provider one prompt.
  * Resolves {ok, text} or {ok:false, error, kind}; kind is 'missing' | 'timeout' | 'cancelled' | 'failed'.
  */
-export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, config = {}, demo, build = false }) {
+export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, config = {}, demo, files = 'none' }) {
   if (provider === 'demo') return demo ? demo(prompt, signal) : { ok: true, text: 'Demo seat here. [[PASS]]' };
   const p = PROVIDERS[provider];
   if (!p) return { ok: false, kind: 'failed', error: `Unknown provider "${provider}"` };
@@ -112,20 +166,29 @@ export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, con
   if (!bin) return { ok: false, kind: 'missing', error: `${p.app} was not found on this computer. Install: ${p.install}` };
   const outFile = p.usesOutFile ? tmpFile(provider) : null;
   fs.mkdirSync(cwd, { recursive: true });
-  const run = (lean) => runCli({ bin, args: [...p.args({ model: model || pcfg.model, outFile, lean, build }), ...(pcfg.extraArgs || [])], input: prompt, cwd, timeoutMs, signal });
-  let res = await run(!!LEAN[provider]);
-  if (res.code !== 0 && !LEAN[provider] && UNKNOWN_FLAG.test(res.stderr + res.stdout)) { LEAN[provider] = true; res = await run(true); }
+  const argsFor = (lean) => [...p.args({ model: model || pcfg.model, outFile, lean, files }), ...(pcfg.extraArgs || [])];
+  const run = (lean) => runCli({ bin, args: argsFor(lean), input: prompt, cwd, timeoutMs, signal });
+  let lean = !!LEAN[provider];
+  let res = await run(lean);
+  if (res.code !== 0 && !lean && !res.cancelled && !res.timedOut && UNKNOWN_FLAG.test(res.stderr + res.stdout)) { LEAN[provider] = lean = true; res = await run(true); }
   try {
-    if (res.cancelled) return { ok: false, kind: 'cancelled', error: 'Cancelled by the chair', ms: res.ms };
-    if (res.timedOut) return { ok: false, kind: 'timeout', error: `${p.app} did not answer within ${Math.round(timeoutMs / 1000)}s and was stopped`, ms: res.ms };
-    if (res.notFound) return { ok: false, kind: 'missing', error: `${p.app} could not be started: ${firstLine(res.stderr)}`, ms: res.ms };
+    const base = { ms: res.ms, args: argsFor(lean).filter((a) => a !== CLAUDE_MEETING), code: res.code };
+    if (res.cancelled) return { ...base, ok: false, kind: 'cancelled', error: 'Cancelled by the chair' };
+    if (res.timedOut) return { ...base, ok: false, kind: 'timeout', error: `${p.app} did not answer within ${Math.round(timeoutMs / 1000)}s and was stopped` };
+    if (res.notFound) return { ...base, ok: false, kind: 'missing', error: `${p.app} could not be started: ${cleanError(res.stderr)}` };
     const parsed = p.parse(res, outFile);
     if (res.code !== 0 || !parsed.text) {
-      const why = parsed.error || firstLine(res.stderr) || firstLine(res.stdout) || 'no answer';
-      return { ok: false, kind: 'failed', error: `${p.app} failed (exit ${res.code}): ${why}`, ms: res.ms };
+      const why = parsed.error || cleanError(res.stderr, res.stdout) || 'no answer';
+      return { ...base, ok: false, kind: 'failed', error: explain(p, `${p.app} failed (exit ${res.code}): ${why}`) };
     }
-    return { ok: true, text: parsed.text, ms: res.ms };
+    return { ...base, ok: true, text: parsed.text };
   } finally {
     if (outFile) fs.rm(outFile, { force: true }, () => {});
   }
+}
+
+/** A tiny real prompt, to check an app is signed in and answering. Costs a few tokens. */
+export async function testProvider(provider, config = {}) {
+  const r = await ask({ provider, prompt: 'This is a connection test from Conclave. Reply with exactly the word OK and nothing else.', cwd: path.join(os.tmpdir(), 'conclave-work', provider), timeoutMs: 120000, config });
+  return r.ok ? { ok: true, ms: r.ms, reply: r.text.slice(0, 80) } : { ok: false, ms: r.ms, kind: r.kind, error: r.error };
 }

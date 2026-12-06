@@ -88,7 +88,7 @@ export function killTree(child) {
 export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 180000, signal }) {
   const t0 = Date.now();
   return new Promise((resolve) => {
-    let child;
+    let child, timer = null;
     const out = [], err = [];
     let outLen = 0, errLen = 0, timedOut = false, cancelled = false, done = false;
     const finish = (code, extra = {}) => {
@@ -104,7 +104,7 @@ export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 18000
     } catch (e) {
       return finish(127, { notFound: true, stderr: String(e.message || e) });
     }
-    const timer = setTimeout(() => { timedOut = true; killTree(child); setTimeout(() => finish(124), 2500).unref(); }, timeoutMs);
+    timer = setTimeout(() => { timedOut = true; killTree(child); setTimeout(() => finish(124), 2500).unref(); }, timeoutMs);
     if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort); }
     child.on('error', (e) => finish(e.code === 'ENOENT' ? 127 : 126, { notFound: e.code === 'ENOENT', stderr: String(e.message || e) }));
     child.stdout.on('data', (d) => { if (outLen < MAX_OUT) { out.push(d); outLen += d.length; } });

@@ -26,6 +26,7 @@
   <dialog id="voteDlg">
     <form method="dialog" class="dlg">
       <h3>Call a vote</h3>
+      <p class="muted" style="font-size:13px;margin:0">Seats that are sitting out after failed turns do not vote.</p>
       <label>Question<input name="question" required></label>
       <label>Options (one per line)<textarea name="options" rows="4" required>Aye
 No</textarea></label>
@@ -52,7 +53,56 @@ No</textarea></label>
       </menu>
     </div>
   </dialog>
-  <div id="toast" class="toast hidden"></div>
+  <dialog id="assignDlg">
+    <form method="dialog" class="dlg">
+      <h3 id="assignTitle">Assign work</h3>
+      <p class="muted" id="assignHint" style="font-size:13px;margin:0"></p>
+      <label>What should they deliver?<textarea name="work" rows="6" required placeholder="Describe the work, the format you want back, and anything it must include."></textarea></label>
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Assign</button></menu>
+    </form>
+  </dialog>
+  <dialog id="seatDlg">
+    <form method="dialog" class="dlg">
+      <h3>Add a seat</h3>
+      <div class="row">
+        <label>App<select name="provider"></select></label>
+        <label>Name<input name="name" placeholder="Default: the app or persona name"></label>
+      </div>
+      <div class="row">
+        <label>Role<input name="role" list="seatRoles" placeholder="Participant"></label>
+        <label>Persona<select name="personaId"></select></label>
+      </div>
+      <datalist id="seatRoles"></datalist>
+      <label>Specialization<input name="specialization"></label>
+      <label>Instructions<input name="instructions" placeholder="Anything this seat should know or do"></label>
+      <label class="check" id="seatBuildRow"><input type="checkbox" name="build">Can build: create and edit files in the project folder</label>
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Add seat</button></menu>
+    </form>
+  </dialog>
+  <dialog id="settingsDlg">
+    <form method="dialog" class="dlg">
+      <h3>Meeting settings</h3>
+      <label>Title<input name="title" required></label>
+      <label>Objective<textarea name="objective" rows="2"></textarea></label>
+      <div class="row">
+        <label>Words per turn<input name="maxWords" type="number" min="30" max="1000"></label>
+        <label>Cross-talk cap<input name="crossCap" type="number" min="0" max="20"></label>
+      </div>
+      <div class="row">
+        <label>Time box (hours, 0 = none)<input name="timeBox" type="number" min="0" max="336" step="0.5"></label>
+        <label>Votes carry with<select name="voteThreshold"><option value="0">Most votes</option><option value="0.5">More than half</option><option value="0.667">Two-thirds</option></select></label>
+      </div>
+      <label>Extra rules (one per line)<textarea name="extraRules" rows="3"></textarea></label>
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></menu>
+    </form>
+  </dialog>
+  <dialog id="minDlg">
+    <div class="dlg wide">
+      <div class="sheet-head"><h3>Minutes</h3><span class="grow"></span><button id="minCopy" type="button">Copy</button><button id="minSave" type="button">Save to folder</button><button id="minClose" type="button" class="primary">Done</button></div>
+      <div id="minBody" class="md minutes"></div>
+    </div>
+  </dialog>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="vendor/qrcode.js"></script>
   <script type="module" src="app.js"></script>
 </body>

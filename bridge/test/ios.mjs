@@ -55,7 +55,7 @@ async function layoutChecks(page, label) {
       if (!b.width || cs.visibility === 'hidden' || cs.display === 'none') return false;
       // ignore things inside a horizontal scroller (carousels, mention chips, status bar) and off-canvas panels
       if (cs.transform !== 'none') return false; // an off-canvas panel waiting to slide in
-      for (let p = el.parentElement; p; p = p.parentElement) { if (p.matches('.cards, .mentions, .statusbar, .fs-list, pre')) return false; if (getComputedStyle(p).transform !== 'none') return false; }
+      for (let p = el.parentElement; p; p = p.parentElement) { if (p.matches('.cards, .mentions, .statusbar, .fs-list, pre, .gallery > .chips')) return false; if (getComputedStyle(p).transform !== 'none') return false; }
       return b.right > vw + 1;
     }).map((el) => el.tagName + '.' + el.className).slice(0, 5);
     const visible = (el) => { const b = el.getBoundingClientRect(); const cs = getComputedStyle(el); return b.width > 0 && b.height > 0 && cs.visibility !== 'hidden' && b.bottom > 0 && b.top < window.innerHeight; };
@@ -161,7 +161,21 @@ try {
   await phone.goto(`http://${LAN}:${RPORT}/lobby.html`);
   await phone.waitForSelector('.lc');
   await layoutChecks(phone, 'iPhone lobby');
+  check('iPhone: the lobby hides the PC-only network setting', !(await phone.$('#lanOn')));
   await phone.screenshot({ path: path.join(tmp, 'iphone-lobby.png') });
+
+  // iPhone turned sideways: too short for a sidebar, so the tab bar stays
+  const landCtx = await browser.newContext({ ...pw.devices['iPhone 15 Pro landscape'] });
+  await landCtx.addCookies([{ name: 'conclave_pair', value: key, domain: LAN, path: '/', httpOnly: true, sameSite: 'Strict' }]);
+  const land = await landCtx.newPage();
+  land.on('pageerror', (e) => pageErrors.push('landscape: ' + e.message));
+  await land.goto(`http://${LAN}:${RPORT}/lobby.html`);
+  await land.click('.lc h2 a');
+  await land.waitForSelector('#feed .msg');
+  check('iPhone landscape: the tab bar layout is kept', await land.$eval('#tabbar', (e) => getComputedStyle(e).display) === 'flex' && await land.$eval('#seats', (e) => getComputedStyle(e).display) === 'none');
+  await layoutChecks(land, 'iPhone landscape room');
+  await land.screenshot({ path: path.join(tmp, 'iphone-landscape.png') });
+  await landCtx.close();
 
   // dark mode
   await phone.emulateMedia({ colorScheme: 'dark' });

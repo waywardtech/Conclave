@@ -1,4 +1,6 @@
 // Conclave 2 room. A thin page: the bridge runs the meeting and streams its state here.
+// The room only re-renders what changed, so text you are selecting, a menu you have open or a
+// field you are typing in is never swept away by a seat finishing its turn.
 import { renderMarkdown, escapeHtml as esc } from '/lib/markdown.js';
 import { STYLES, TEMPLATES, FLOOR_MODES, CATEGORIES, getStyle } from '/lib/styles.js';
 import { readyPersonas, getPersona } from '/lib/personas.js';
@@ -11,6 +13,13 @@ const topExtra = $('#topExtra');
 let STATE = null; // /api/state
 let es = null;
 
+// browser storage is a convenience only: it can be missing or blocked
+const local = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
+};
+
 async function api(path, opts = {}) {
   const r = await fetch(`/api/${path}`, { ...opts, headers: { 'content-type': 'application/json', 'x-conclave': '1', ...(opts.headers || {}) }, body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text();
@@ -22,17 +31,18 @@ const post = (p, body = {}) => api(p, { method: 'POST', body });
 function toast(text, err = false) {
   const t = $('#toast');
   t.textContent = text; t.className = `toast${err ? ' err' : ''}`;
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), err ? 6000 : 3000);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), err ? 7000 : 3000);
 }
 
 const provColor = (id) => STATE?.providers.find((p) => p.id === id)?.color || '#888';
 const provName = (id) => { const p = STATE?.providers.find((x) => x.id === id); return p ? (p.id === 'codex' ? 'ChatGPT · Codex' : p.app) : id; };
+const provShort = (p) => (p.id === 'codex' ? 'ChatGPT (Codex)' : p.name);
 function avatar(seat) {
   const pr = seat?.personaId ? getPersona(seat.personaId) : null;
-  const img = pr ? `background-image:url('/personas/${pr.id}.jpg'),none;` : '';
+  const img = pr && STATE?.thumbs?.includes(pr.id) ? `background-image:url('/personas/${pr.id}.jpg'),none;` : '';
   return `<span class="ava" style="background-color:${provColor(seat?.provider)};${img}" data-ava>${esc((seat?.name || '?')[0].toUpperCase())}</span>`;
 }
-// hide initials when a persona thumbnail loads; drop the thumbnail when it is missing
+// hide initials once a persona thumbnail loads; drop the thumbnail if it fails
 function fixAvatars(root) {
   for (const el of $$('[data-ava]', root)) {
     const m = /url\('([^']+)'\)/.exec(el.getAttribute('style') || '');
@@ -43,6 +53,17 @@ function fixAvatars(root) {
     im.onerror = () => { el.style.backgroundImage = 'none'; };
     im.src = m[1];
   }
+}
+const fmtElapsed = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`);
+const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+
+/** Show a <dialog> sheet and resolve with its returnValue once it closes. */
+function sheet(dlg) {
+  return new Promise((resolve) => {
+    dlg.onclose = () => resolve(dlg.returnValue);
+    dlg.returnValue = '';
+    dlg.showModal();
+  });
 }
 
 // ======================================================================= file picker (this PC)
@@ -68,12 +89,12 @@ function pickPath({ mode = 'folder', title, start } = {}) {
       $('#fsPath').value = r.path;
       $('#fsUp').disabled = r.parent === null;
       $('#fsUp').onclick = () => load(r.parent || '');
-      $('#fsQuick').innerHTML = (r.quick || []).map(([n, d]) => `<button class="chip small" data-go="${esc(d)}">${esc(n)}</button>`).join('');
+      $('#fsQuick').innerHTML = (r.quick || []).map(([n, d]) => `<button class="chip small" data-go="${esc(d)}" title="${esc(d)}">${esc(n)}</button>`).join('');
       $('#fsOk').disabled = mode === 'folder' ? !r.path : false;
-      $('#fsList').innerHTML = r.dirs.map((d) => `<li data-go="${esc(d.path)}">📁 ${esc(d.name)}${r.path ? '' : ''}</li>`).join('')
-        + (mode === 'files' ? r.files.map((f) => `<li><label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--text);font-size:13px;width:100%"><input type="checkbox" data-file="${esc(f.path)}" ${picked.has(f.path) ? 'checked' : ''}>📄 ${esc(f.name)}<small>${(f.size / 1024).toFixed(f.size < 10240 ? 1 : 0)} KB</small></label></li>`).join('')
-          : r.files.slice(0, 40).map((f) => `<li style="opacity:.5;cursor:default">📄 ${esc(f.name)}</li>`).join(''))
-        || '<li class="muted" style="cursor:default">Empty folder</li>';
+      $('#fsList').innerHTML = r.dirs.map((d) => `<li data-go="${esc(d.path)}">📁 ${esc(d.name)}</li>`).join('')
+        + (mode === 'files' ? r.files.map((f) => `<li><label class="fs-file"><input type="checkbox" data-file="${esc(f.path)}" ${picked.has(f.path) ? 'checked' : ''}>📄 ${esc(f.name)}<small>${(f.size / 1024).toFixed(f.size < 10240 ? 1 : 0)} KB</small></label></li>`).join('')
+          : r.files.slice(0, 40).map((f) => `<li class="fs-dim">📄 ${esc(f.name)}</li>`).join(''))
+        || '<li class="muted fs-dim">Empty folder</li>';
       $('#fsNew').disabled = !r.path;
     };
     dlg.onclick = (e) => {
@@ -82,12 +103,16 @@ function pickPath({ mode = 'folder', title, start } = {}) {
       const cb = e.target.closest('[data-file]');
       if (cb) cb.checked ? picked.add(cb.dataset.file) : picked.delete(cb.dataset.file);
     };
-    $('#fsPath').onkeydown = (e) => { if (e.key === 'Enter') load($('#fsPath').value.trim()); };
+    $('#fsPath').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); load($('#fsPath').value.trim()); } };
     $('#fsNew').onclick = async () => {
       const name = prompt('New folder name:', 'New project');
       if (!name) return;
       const git = confirm('Track changes in this folder with git? Conclave then saves a checkpoint after every build turn, so any change can be undone. (Needs git installed.)');
-      try { const r = await post('fs', { op: 'mkdir', path: cur, name, git }); toast(r.git ? 'Folder created with git checkpoints' : 'Folder created'); load(r.path); } catch (e) { toast(e.message, true); }
+      try {
+        const r = await post('fs', { op: 'mkdir', path: cur, name, git });
+        toast(r.git ? 'Folder created with git checkpoints' : r.gitMissing ? 'Folder created. git was not found, so build turns will not be checkpointed.' : 'Folder created', r.gitMissing);
+        load(r.path);
+      } catch (e) { toast(e.message, true); }
     };
     const done = (v) => { dlg.close(); resolve(v); };
     $('#fsCancel').onclick = () => done(null);
@@ -100,8 +125,13 @@ function pickPath({ mode = 'folder', title, start } = {}) {
 
 // ======================================================================= home
 
-const draft = { templateId: null, styleId: 'roundtable', title: '', objective: '', agenda: '', workspace: '', chair: { name: '', title: '' }, seats: [], docs: [],
-  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0 } };
+const DRAFT_KEY = 'conclave.draft';
+const emptyDraft = () => ({ templateId: null, styleId: 'roundtable', title: '', objective: '', agenda: '', workspace: '', chair: { name: '', title: '' }, seats: [], docs: [],
+  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0 } });
+// the setup on the home screen survives a reload or a restart of the bridge
+const draft = Object.assign(emptyDraft(), local.get(DRAFT_KEY, {}) || {});
+let draftTimer = null;
+const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => local.set(DRAFT_KEY, draft), 250); };
 
 function seatFromProvider(provider, extra = {}) {
   const p = STATE.providers.find((x) => x.id === provider);
@@ -126,7 +156,7 @@ function applyStyle(id) {
     Object.assign(draft, { templateId: 'blank', title: '', objective: '', agenda: '', docs: [] });
     draft.settings.extraRules = '';
     draft.seats = [seatFromProvider(providerPool()[0])];
-    return renderHome();
+    return showSetup();
   }
   if (tpl) return applyTemplate(tpl.id);
   applyStyleDefaults(style);
@@ -134,7 +164,7 @@ function applyStyle(id) {
   draft.agenda = style.agenda || draft.agenda;
   if (!draft.seats.length) draft.seats = providerPool().map((p) => seatFromProvider(p));
   draft.seats.forEach((s, i) => { s.role = style.roles[i % (style.roles.length || 1)] || s.role; s.build = !!style.build; });
-  renderHome();
+  showSetup();
 }
 
 function applyTemplate(id) {
@@ -145,10 +175,23 @@ function applyTemplate(id) {
   const pool = providerPool();
   draft.templateId = id; draft.title = t.title; draft.agenda = t.agenda || style.agenda || ''; draft.objective = t.objective || '';
   draft.seats = t.seats.map((s, i) => seatFromProvider(pool[i % pool.length], { ...s, personaId: s.personaId || '', name: s.personaId ? getPersona(s.personaId)?.name || '' : '', build: !!style.build }));
-  renderHome();
+  showSetup();
 }
 
-async function loadState() { STATE = await api('state'); return STATE; }
+/** After picking a format, bring its setup into view (it sits below the gallery). */
+async function showSetup() {
+  saveDraft();
+  await renderHome();
+  requestAnimationFrame(() => {
+    const card = $('#setupCard');
+    if (!card) return;
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    card.classList.add('flash');
+    setTimeout(() => card.classList.remove('flash'), 1200);
+  });
+}
+
+async function loadState() { STATE = await api('state'); STATE.tests = STATE.tests || {}; return STATE; }
 
 function galleryHtml(current) {
   return CATEGORIES.map((c) => {
@@ -161,8 +204,26 @@ function galleryHtml(current) {
   }).join('');
 }
 
+function healthCard() {
+  const h = STATE.health;
+  return `<div class="card">
+    <h2>AI apps on this computer</h2>
+    <ul class="health">${STATE.providers.filter((p) => p.id !== 'demo').map((p) => {
+      const r = h?.[p.id];
+      const t = STATE.tests[p.id];
+      const test = t === 'running' ? '<span class="muted">Testing…</span>' : t ? (t.ok ? `<span class="ok-text">✓ answered in ${(t.ms / 1000).toFixed(1)}s</span>` : `<div class="bad">${esc(t.error)}</div>`) : '';
+      return `<li><div class="hl"><span class="prov"><i style="background:${p.color}"></i>${esc(p.app)}</span> ${!r ? '<span class="muted">checking…</span>' : r.ok ? `<span class="ok-text">✓</span> <span class="muted">${esc(r.version || '')}</span>` : '<span class="err-text">✗</span>'}
+        ${r?.ok ? `<span class="grow"></span><button class="small" data-test="${p.id}" ${t === 'running' ? 'disabled' : ''} title="Send a one-word test prompt to check the sign-in">Test</button>` : ''}</div>
+        ${r && !r.ok ? `<div class="bad">${esc(r.error)}</div>` : ''}${test}</li>`;
+    }).join('')}</ul>
+    <p class="muted small-print">Each seat runs through its app's command-line program with your own sign-in. Sign in once by running the app in a terminal; <b>Test</b> checks it with a one-word prompt.</p>
+    <button class="small" id="recheck">Check again</button>
+  </div>`;
+}
+
 async function renderHome() {
   topExtra.innerHTML = '';
+  document.title = 'Conclave';
   if (!STATE) await loadState();
   if (!draft.chair.name) draft.chair.name = STATE.config.chairName || '';
   if (!draft.seats.length) draft.seats = ['claude', 'codex', 'gemini'].map((p) => seatFromProvider(p));
@@ -171,6 +232,7 @@ async function renderHome() {
   const roles = style.roles || [];
   const h = STATE.health;
   const tb = draft.settings.timeBoxMin;
+  const scroll = app.classList.contains('home-view') ? app.scrollTop : 0;
   document.body.classList.remove('in-room', 'menu-open');
   app.className = 'home-view';
   app.innerHTML = `
@@ -181,7 +243,7 @@ async function renderHome() {
         <div class="chips" style="margin-bottom:4px">${TEMPLATES.filter((t) => t.id !== 'blank').map((t) => `<button class="chip ${draft.templateId === t.id ? 'on' : ''}" data-tpl="${t.id}">${esc(t.name)}</button>`).join('')}</div>
         ${galleryHtml(style.id)}
       </div>
-      <div class="card">
+      <div class="card" id="setupCard">
         <h2>${esc(style.icon)} ${esc(style.name)}</h2>
         <p class="style-desc" style="margin-top:0">${esc(style.description)} <i>Best for: ${esc(style.bestFor || '')}</i></p>
         <div class="row" style="margin-top:6px">
@@ -192,18 +254,18 @@ async function renderHome() {
         <label>${esc(style.briefLabel || 'Objective')}<textarea id="objective" rows="2" placeholder="${style.category === 'build' ? 'The brief, revealed at kickoff: what must exist and work by the deadline?' : 'What should we have at the end?'}">${esc(draft.objective)}</textarea></label>
         <label>Agenda (one item per line)<textarea id="agenda" rows="3">${esc(draft.agenda)}</textarea></label>
         <div class="row">
-          <label>Your name (chair)<input id="chairName" value="${esc(draft.chair.name)}" placeholder="Dan"></label>
+          <label>Your name (chair)<input id="chairName" value="${esc(draft.chair.name)}" placeholder="Your name" autocomplete="name"></label>
           <label>Your title<input id="chairTitle" value="${esc(draft.chair.title)}" placeholder="${esc(style.chairTitle)}"></label>
         </div>
         <label>${style.id === 'blank' ? 'Rules of engagement (one per line): you write the format' : 'Extra rules (optional, one per line)'}<textarea id="extraRules" rows="${style.id === 'blank' ? 4 : 2}" placeholder="${style.id === 'blank' ? 'e.g. Each seat argues one side only.\nEnd every turn with a one-line recommendation.' : 'Added to the style\'s own rules'}">${esc(draft.settings.extraRules)}</textarea></label>
       </div>
       <div class="card">
         <h2>Project folder on this PC</h2>
-        <p class="muted" style="font-size:12px;margin-top:0">Optional. Seats work inside this folder: they can read what is in it (drafts, code, art, specs), and seats marked <b>Can build</b> create and edit files there. Nothing outside it is touched. A folder with git gets a checkpoint after every build turn.</p>
+        <p class="muted small-print" style="margin-top:0">Optional. Seats work inside this folder: they can read what is in it (drafts, code, art, specs), and seats marked <b>Can build</b> create and edit files there. Nothing outside it is touched. A folder with git gets a checkpoint after every build turn, and each one can be undone.</p>
         <div class="row" style="align-items:center">
           <input id="workspace" value="${esc(draft.workspace)}" placeholder="No project folder: seats only talk" style="flex:3">
           <button class="small" id="pickWs" style="flex:none">Browse…</button>
-          ${draft.workspace ? '<button class="small danger" id="clearWs" style="flex:none">✕</button>' : ''}
+          ${draft.workspace ? '<button class="small danger" id="clearWs" style="flex:none" aria-label="Clear the project folder">✕</button>' : ''}
         </div>
       </div>
       <div class="card">
@@ -212,11 +274,12 @@ async function renderHome() {
         <div id="seatList">${draft.seats.map((s, i) => `
           <div class="seat-edit" data-i="${i}">
             <div class="hd">
-              <select data-k="provider" style="width:auto">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.id === 'codex' ? 'ChatGPT (Codex)' : p.name)}${h && h[p.id] && !h[p.id].ok ? ' ⚠' : ''}</option>`).join('')}</select>
-              <input data-k="name" value="${esc(s.name)}" placeholder="Name (default: ${esc(s.personaId ? getPersona(s.personaId)?.name : s._ph || 'AI')})">
+              <select data-k="provider" aria-label="App">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(provShort(p))}${h && h[p.id] && !h[p.id].ok ? ' ⚠' : ''}</option>`).join('')}</select>
+              <input data-k="name" value="${esc(s.name)}" placeholder="Name (default: ${esc(s.personaId ? getPersona(s.personaId)?.name : s._ph || 'AI')})" aria-label="Seat name">
               <label class="check" title="Create and edit files in the project folder"><input type="checkbox" data-k="build" ${s.build ? 'checked' : ''}>Can build</label>
-              <label class="check"><input type="radio" name="facil" data-k="facilitator" ${s.facilitator ? 'checked' : ''}>Facilitator</label>
-              <button class="small danger" data-del="${i}" title="Remove seat">✕</button>
+              <label class="check" title="The facilitator keeps the whiteboard and summarises long replies"><input type="checkbox" data-k="facilitator" ${s.facilitator ? 'checked' : ''}>Facilitator</label>
+              <button class="small" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move this seat up" title="Speaks earlier around the table">↑</button>
+              <button class="small danger" data-del="${i}" aria-label="Remove this seat">✕</button>
             </div>
             <div class="row">
               <label>Persona<select data-k="personaId"><option value="">None</option>${personas.map((p) => `<option value="${p.id}" ${p.id === s.personaId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
@@ -227,17 +290,18 @@ async function renderHome() {
               <label>Specialization<input data-k="specialization" value="${esc(s.specialization)}"></label>
               <label>Instructions<input data-k="instructions" value="${esc(s.instructions)}" placeholder="Anything this seat should know or do"></label>
             </div>
-          </div>`).join('')}</div>
+          </div>`).join('') || '<p class="muted">No seats yet: add one below.</p>'}</div>
         <div class="row" style="justify-content:flex-start">
-          ${STATE.providers.map((p) => `<button class="small" data-add="${p.id}" style="flex:none">+ ${esc(p.id === 'codex' ? 'ChatGPT (Codex)' : p.name)}</button>`).join('')}
+          ${STATE.providers.map((p) => `<button class="small" data-add="${p.id}" style="flex:none">+ ${esc(provShort(p))}</button>`).join('')}
         </div>
       </div>
       <div class="card">
         <h2>Materials</h2>
-        <div id="docList">${draft.docs.map((d, i) => `<div class="doc-item"><span class="grow">${d.url ? '🔗' : d.path ? '🖥' : '📄'} ${esc(d.name)} <span class="muted">${d.url ? esc(d.url) : d.path ? esc(d.path) : `${d.content.length.toLocaleString()} characters`}</span></span><button class="small danger" data-deldoc="${i}">✕</button></div>`).join('') || '<p class="muted">Files from this PC, pasted text and links. Text files go into every seat\'s briefing; with a project folder, every file is also copied into its <code>materials</code> folder so seats can open it.</p>'}</div>
+        <div id="docList">${draft.docs.map((d, i) => `<div class="doc-item"><span class="grow">${d.url ? '🔗' : d.path ? '🖥' : '📄'} ${esc(d.name)} <span class="muted">${d.url ? esc(d.url) : d.path ? esc(d.path) : `${(d.content || '').length.toLocaleString()} characters`}</span></span><button class="small danger" data-deldoc="${i}" aria-label="Remove">✕</button></div>`).join('') || '<p class="muted small-print">Files from this PC, pasted text and links. Text goes into every seat\'s briefing; with a project folder, files are also copied into its <code>materials</code> folder so seats can open them.</p>'}</div>
         <div class="row" style="align-items:center">
           <button class="small" id="addLocal" style="flex:none">Add files from this PC…</button>
-          <input id="docLink" placeholder="or a link: https://…">
+          <input id="docLink" placeholder="or a link: https://…" inputmode="url">
+          <button class="small" id="addLink" style="flex:none">Add link</button>
         </div>
         <label>Or paste text<textarea id="docPaste" rows="2" placeholder="Paste a draft, brief or notes, then press Add"></textarea></label>
         <button class="small" id="addPaste">Add pasted text</button>
@@ -249,47 +313,45 @@ async function renderHome() {
           <label>Time box (hours, 0 = none)<input id="timeBox" type="number" min="0" max="336" step="0.5" value="${tb ? +(tb / 60).toFixed(2) : 0}"></label>
           <label>Votes carry with<select id="voteThreshold"><option value="0" ${!draft.settings.voteThreshold ? 'selected' : ''}>Most votes</option><option value="0.5" ${draft.settings.voteThreshold === 0.5 ? 'selected' : ''}>More than half</option><option value="0.667" ${draft.settings.voteThreshold > 0.6 ? 'selected' : ''}>Two-thirds</option></select></label>
         </div>
-        <div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="primary" id="convene">Convene meeting</button></div>
+      </div>
+      <div class="convene-bar">
+        <span class="grow muted">${esc(style.icon)} ${esc(style.name)} · ${draft.seats.length} seat${draft.seats.length === 1 ? '' : 's'}${draft.workspace ? ' · project folder' : ''}</span>
+        <button class="small" id="resetDraft" title="Clear this setup and start again">Reset</button>
+        <button class="primary" id="convene">Convene meeting</button>
       </div>
     </div>
     <div>
-      <div class="card">
-        <h2>AI apps on this computer</h2>
-        <ul class="health">${STATE.providers.filter((p) => p.id !== 'demo').map((p) => {
-          const r = h?.[p.id];
-          return `<li><span class="prov"><i style="background:${p.color}"></i>${esc(p.app)}</span> ${!r ? '<span class="muted">checking…</span>' : r.ok ? `<span style="color:var(--ok)">✓</span> <span class="muted">${esc(r.version || '')}</span>` : `<span style="color:var(--err)">✗</span><div class="bad">${esc(r.error)}</div>`}</li>`;
-        }).join('')}</ul>
-        <p class="muted" style="font-size:12px">Each seat runs through its app's command-line program with your own sign-in. Sign in once by running the app in a terminal.</p>
-        <button class="small" id="recheck">Check again</button>
-      </div>
+      ${healthCard()}
       ${pairCard()}
       <div class="card">
         <h2>Save folder</h2>
-        <code style="font-size:12px;word-break:break-all">${esc(STATE.config.dataDir)}</code>
-        ${STATE.saveError ? `<p class="bad" style="color:var(--err)">${esc(STATE.saveError)}</p>` : ''}
-        <p class="muted" style="font-size:12px">${STATE.drives.length ? `Google Drive found: ${STATE.drives.map(esc).join(', ')}.` : 'Google Drive for desktop was not found. Install it to sync meetings, or pick any folder.'} Meetings (JSON) and minutes (Markdown) are written here.</p>
-        <div class="row" style="justify-content:flex-start">
+        <code class="path">${esc(STATE.config.dataDir)}</code>
+        ${STATE.saveError ? `<p class="bad">${esc(STATE.saveError)}</p>` : ''}
+        <p class="muted small-print">${STATE.drives.length ? `Google Drive found: ${STATE.drives.map(esc).join(', ')}.` : 'Google Drive for desktop was not found. Install it to sync meetings, or pick any folder.'} Meetings (JSON) and minutes (Markdown) are written here.</p>
+        ${STATE.remote ? '' : `<div class="row" style="justify-content:flex-start">
           <button class="small" id="pickDir" style="flex:none">Change…</button>
-          ${STATE.drives.map((d) => `<button class="small" data-drive="${esc(d)}" style="flex:none">Use Google Drive</button>`).slice(0, 1).join('')}
+          ${STATE.drives.slice(0, 1).map((d) => `<button class="small" data-drive="${esc(d)}" style="flex:none">Use Google Drive</button>`).join('')}
           <button class="small" id="openDir" style="flex:none">Open folder</button>
-        </div>
+        </div>`}
         <div class="row">
           <label>Time limit per talk turn (s)<input id="timeoutSec" type="number" min="30" max="1800" value="${STATE.config.timeoutSec}"></label>
           <label>Per build turn (s)<input id="buildTimeoutSec" type="number" min="60" max="7200" value="${STATE.config.buildTimeoutSec || 1200}"></label>
         </div>
+        ${STATE.logFile ? `<p class="muted small-print">Diagnostics log (no prompts or replies): <a href="#" id="openLogs">open the log folder</a></p>` : ''}
       </div>
       <div class="card">
-        <h2>Meetings <a href="/lobby.html" style="font-size:12px;font-weight:400;margin-left:6px">Open the lobby →</a></h2>
+        <h2>Meetings <a href="/lobby.html" class="h2-link">Open the lobby →</a></h2>
         <ul class="recent">${STATE.meetings.map((m) => `
-          <li><div class="grow"><b>${esc(m.title)}</b><span class="muted" style="font-size:12px">${new Date(m.updatedAt).toLocaleString()} · ${m.messages} messages · ${m.seats.map((s) => esc(s.name)).join(', ')}</span></div>
+          <li><div class="grow"><b>${esc(m.title)}</b><span class="muted small-print">${new Date(m.updatedAt).toLocaleString()} · ${m.messages} messages · ${m.seats.map((s) => esc(s.name)).join(', ')}</span></div>
           <span class="pill ${m.status}">${esc(m.status)}</span>
           <a href="#/m/${m.id}"><button class="small">Open</button></a>
-          <a href="/api/meetings/${m.id}/export" download><button class="small" title="Export .conclave.json">⤓</button></a>
-          <button class="small danger" data-delm="${m.id}" title="Delete">✕</button></li>`).join('') || '<li class="muted">No meetings yet.</li>'}</ul>
+          <a href="/api/meetings/${m.id}/export" download><button class="small" aria-label="Export as a .conclave.json file" title="Export .conclave.json">⤓</button></a>
+          <button class="small danger" data-delm="${m.id}" aria-label="Delete this meeting">✕</button></li>`).join('') || '<li class="muted">No meetings yet.</li>'}</ul>
         <label>Import a meeting (.conclave.json from Conclave 1 or 2, or minutes .md with its pickups .json)<input type="file" id="importFile" multiple accept=".json,.md"></label>
       </div>
     </div>
   </div>`;
+  app.scrollTop = scroll;
   bindHome();
 }
 
@@ -305,33 +367,46 @@ function readDraft() {
   draft.settings.voteThreshold = Number($('#voteThreshold').value) || 0;
   for (const el of $$('.seat-edit')) {
     const s = draft.seats[+el.dataset.i];
+    if (!s) continue;
     for (const inp of $$('[data-k]', el)) s[inp.dataset.k] = inp.type === 'radio' || inp.type === 'checkbox' ? inp.checked : inp.value;
   }
 }
 
 function bindHome() {
+  app.oninput = () => { readDraft(); saveDraft(); };
+  app.onchange = (e) => {
+    // one facilitator at most: ticking one unticks the others, and none is fine
+    if (e.target.dataset.k === 'facilitator' && e.target.checked) for (const cb of $$('.seat-edit input[data-k="facilitator"]')) if (cb !== e.target) cb.checked = false;
+    readDraft(); saveDraft();
+  };
   app.onclick = async (e) => {
-    const b = e.target.closest('button');
+    const b = e.target.closest('button, #openLogs');
     if (!b) return;
-    if (b.dataset.style) { readDraft(); applyStyle(b.dataset.style); return; }
-    if (b.dataset.tpl) { readDraft(); applyTemplate(b.dataset.tpl); return; }
-    if (b.dataset.add) { readDraft(); draft.seats.push(seatFromProvider(b.dataset.add)); renderHome(); return; }
-    if (b.dataset.del) { readDraft(); draft.seats.splice(+b.dataset.del, 1); renderHome(); return; }
-    if (b.dataset.deldoc) { readDraft(); draft.docs.splice(+b.dataset.deldoc, 1); renderHome(); return; }
-    if (b.dataset.drive) { await saveConfig({ dataDir: b.dataset.drive.replace(/[\\/]$/, '') + (b.dataset.drive.includes('\\') ? '\\' : '/') + 'Conclave' }); return; }
-    if (b.dataset.delm) { if (!confirm('Delete this meeting? Its minutes files are kept.')) return; await api(`meetings/${b.dataset.delm}`, { method: 'DELETE' }); await loadState(); readDraft(); renderHome(); return; }
-    if (b.id === 'pickWs') { readDraft(); const p = await pickPath({ mode: 'folder', title: 'Project folder', start: draft.workspace || '' }); if (p) { draft.workspace = p; renderHome(); } return; }
-    if (b.id === 'clearWs') { readDraft(); draft.workspace = ''; renderHome(); return; }
-    if (b.id === 'addLocal') { readDraft(); const files = await pickPath({ mode: 'files', title: 'Add files from this PC', start: draft.workspace || '' }); if (files?.length) { files.forEach((p) => draft.docs.push({ name: p.split(/[\\/]/).pop(), path: p })); renderHome(); } return; }
+    const d = b.dataset;
+    if (d.style) { readDraft(); applyStyle(d.style); return; }
+    if (d.tpl) { readDraft(); applyTemplate(d.tpl); return; }
+    if (d.add) { readDraft(); draft.seats.push(seatFromProvider(d.add)); saveDraft(); renderHome(); return; }
+    if (d.del) { readDraft(); draft.seats.splice(+d.del, 1); saveDraft(); renderHome(); return; }
+    if (d.up) { readDraft(); const i = +d.up; if (i > 0) [draft.seats[i - 1], draft.seats[i]] = [draft.seats[i], draft.seats[i - 1]]; saveDraft(); renderHome(); return; }
+    if (d.deldoc) { readDraft(); draft.docs.splice(+d.deldoc, 1); saveDraft(); renderHome(); return; }
+    if (d.test) { testApp(d.test); return; }
+    if (d.drive) { await saveConfig({ dataDir: d.drive.replace(/[\\/]$/, '') + (d.drive.includes('\\') ? '\\' : '/') + 'Conclave' }); return; }
+    if (d.delm) { if (!confirm('Delete this meeting? Its minutes files are kept.')) return; await api(`meetings/${d.delm}`, { method: 'DELETE' }); await loadState(); readDraft(); renderHome(); return; }
+    if (b.id === 'openLogs') { e.preventDefault(); post('open-folder', { which: 'logs' }).then((r) => toast(`Opened ${r.dir}`)).catch((err) => toast(err.message, true)); return; }
+    if (b.id === 'pickWs') { readDraft(); const p = await pickPath({ mode: 'folder', title: 'Project folder', start: draft.workspace || '' }); if (p) { draft.workspace = p; saveDraft(); renderHome(); } return; }
+    if (b.id === 'clearWs') { readDraft(); draft.workspace = ''; saveDraft(); renderHome(); return; }
+    if (b.id === 'addLocal') { readDraft(); const files = await pickPath({ mode: 'files', title: 'Add files from this PC', start: draft.workspace || '' }); if (files?.length) { files.forEach((p) => draft.docs.push({ name: p.split(/[\\/]/).pop(), path: p })); saveDraft(); renderHome(); } return; }
+    if (b.id === 'addLink') { readDraft(); const u = $('#docLink').value.trim(); if (!/^https?:\/\//i.test(u)) return toast('Links start with http:// or https://', true); draft.docs.push({ name: u, url: u }); saveDraft(); renderHome(); return; }
     if (b.id === 'pickDir') { const p = await pickPath({ mode: 'folder', title: 'Save meetings in…', start: STATE.config.dataDir }); if (p) await saveConfig({ dataDir: p }); return; }
-    if (b.id === 'addPaste') { readDraft(); const t = $('#docPaste').value.trim(); if (t) { draft.docs.push({ name: `Pasted text ${draft.docs.length + 1}`, content: t }); renderHome(); } return; }
+    if (b.id === 'addPaste') { readDraft(); const t = $('#docPaste').value.trim(); if (t) { draft.docs.push({ name: `Pasted text ${draft.docs.length + 1}`, content: t }); saveDraft(); renderHome(); } return; }
     if (b.id === 'recheck') { b.disabled = true; b.textContent = 'Checking…'; STATE.health = await post('check'); readDraft(); renderHome(); return; }
-    if (b.id === 'openDir') { post('open-folder'); return; }
+    if (b.id === 'openDir') { post('open-folder').catch((err) => toast(err.message, true)); return; }
+    if (b.id === 'resetDraft') { if (!confirm('Clear this setup and start from an empty roundtable?')) return; Object.assign(draft, emptyDraft()); local.del(DRAFT_KEY); renderHome(); return; }
     if (b.id === 'unpair') { if (!confirm('Unpair every iPad and iPhone? They will need to scan a new code.')) return; await post('remote', { rotate: true }); readDraft(); await loadState(); renderHome(); return; }
     if (b.id === 'convene') {
       readDraft();
       const link = $('#docLink').value.trim();
-      if (link) draft.docs.push({ name: link, url: link });
+      if (/^https?:\/\//i.test(link)) draft.docs.push({ name: link, url: link });
       if (!draft.seats.length) return toast('Add at least one seat', true);
       if (draft.seats.some((s) => s.build) && !draft.workspace && !confirm('Some seats are marked "Can build", but there is no project folder, so they can only talk. Convene anyway?')) return;
       const missing = draft.seats.filter((s) => STATE.health?.[s.provider] && !STATE.health[s.provider].ok);
@@ -340,18 +415,23 @@ function bindHome() {
       try {
         if (draft.chair.name) post('config', { chairName: draft.chair.name }).catch(() => {});
         const { id } = await post('meetings', { ...draft, workspace: draft.workspace || null, seats: draft.seats.map(({ _ph, ...s }) => s) });
+        // keep the format, seats and settings for next time; the subject and its materials were this meeting's
+        Object.assign(draft, { title: '', objective: '', docs: [], workspace: '', templateId: null });
+        local.set(DRAFT_KEY, draft);
         location.hash = `#/m/${id}`;
       } catch (err) { b.disabled = false; toast(err.message, true); }
     }
   };
-  $('#styleId').onchange = () => { readDraft(); applyStyleDefaults(getStyle(draft.styleId)); draft.seats.forEach((s) => { s.build = !!getStyle(draft.styleId).build; }); renderHome(); };
+  $('#styleId').onchange = (e) => { e.stopPropagation(); readDraft(); applyStyleDefaults(getStyle(draft.styleId)); draft.seats.forEach((s) => { s.build = !!getStyle(draft.styleId).build; }); saveDraft(); renderHome(); };
   $('#remoteOn') && ($('#remoteOn').onchange = async (e) => {
+    e.stopPropagation();
     if (e.target.checked && !confirm('Paired iPads and iPhones on your network will be able to run meetings, browse folders on this PC and let seats build in project folders. Only devices that scan the code can connect. Turn it on?')) { e.target.checked = false; return; }
     try { await post('remote', { on: e.target.checked }); readDraft(); await loadState(); renderHome(); } catch (err) { toast(err.message, true); }
   });
-  $('#timeoutSec').onchange = () => post('config', { timeoutSec: Number($('#timeoutSec').value) }).catch((e) => toast(e.message, true));
-  $('#buildTimeoutSec').onchange = () => post('config', { buildTimeoutSec: Number($('#buildTimeoutSec').value) }).catch((e) => toast(e.message, true));
+  $('#timeoutSec').onchange = (e) => { e.stopPropagation(); post('config', { timeoutSec: Number($('#timeoutSec').value) }).catch((err) => toast(err.message, true)); };
+  $('#buildTimeoutSec').onchange = (e) => { e.stopPropagation(); post('config', { buildTimeoutSec: Number($('#buildTimeoutSec').value) }).catch((err) => toast(err.message, true)); };
   $('#importFile').onchange = async (e) => {
+    e.stopPropagation();
     const files = [...e.target.files];
     try {
       const md = files.find((f) => /\.md$/i.test(f.name));
@@ -371,6 +451,13 @@ function bindHome() {
   };
 }
 
+async function testApp(id) {
+  STATE.tests[id] = 'running';
+  readDraft(); renderHome();
+  try { STATE.tests[id] = await post('test-app', { provider: id }); } catch (err) { STATE.tests[id] = { ok: false, error: err.message }; }
+  if (!location.hash.startsWith('#/m/')) { readDraft(); renderHome(); }
+}
+
 /** "Use on iPad and iPhone": pairing card, shown only on the PC itself. */
 function pairCard() {
   if (STATE.remote) return '';
@@ -384,9 +471,9 @@ function pairCard() {
   }
   return `<div class="card" id="pairCard">
     <h2>Use on iPad and iPhone</h2>
-    <p class="muted" style="font-size:13px;margin-top:0">Run meetings from an iPad or iPhone on the same Wi-Fi. The AI apps and your files stay on this PC; the device is just the screen. Each device is paired once with the code below.</p>
+    <p class="muted small-print" style="margin-top:0">Run meetings from an iPad or iPhone on the same Wi-Fi. The AI apps and your files stay on this PC; the device is just the screen. Each device is paired once with the code below.</p>
     <label class="check" style="margin-bottom:8px"><input type="checkbox" id="remoteOn" ${r.on ? 'checked' : ''}>Allow paired iPads and iPhones on my network</label>
-    ${r.on ? (r.pairUrl ? `<div class="pair">${qr}<div class="grow" style="font-size:14px"><b>Scan with the Camera app</b>, open the link, then tap <b>Share → Add to Home Screen</b> for a full-screen app.<p class="muted" style="font-size:12px;word-break:break-all">${esc(r.pairUrl)}</p><button class="small danger" id="unpair">Unpair all devices</button></div></div>` : '<p class="muted">No Wi-Fi network address was found on this PC.</p>') : ''}
+    ${r.on ? (r.pairUrl ? `<div class="pair">${qr}<div class="grow" style="font-size:14px"><b>Scan with the Camera app</b>, open the link, then tap <b>Share → Add to Home Screen</b> for a full-screen app.<p class="muted small-print" style="word-break:break-all">${esc(r.pairUrl)}</p><button class="small danger" id="unpair">Unpair all devices</button></div></div>` : '<p class="muted">No Wi-Fi network address was found on this PC.</p>') : ''}
   </div>`;
 }
 
@@ -404,26 +491,43 @@ let autoRead = false;
 const readQueue = [];
 let lastSeen = 0;
 let voices = [];
+let selId = null;       // the message whose tools are showing (touch screens)
+const feedCache = new Map(); // message id -> {sig, el}
+const sigs = {};        // last rendered signature of each region
+let boardDirty = false; // the chair has unsaved edits in the whiteboard
+let unread = 0;         // new replies while the page is hidden
+let newBelow = 0;       // new messages below the fold
+const NOTIFY_KEY = 'conclave.notify';
+const canNotify = () => 'Notification' in window && window.isSecureContext;
+const WORKING = { build: 'Building', ballot: 'Voting', summary: 'Summarising', pickup: 'Writing pickup note', rollcall: 'Joining', turn: 'Thinking' };
 
 const seatOf = (id) => M?.seats.find((s) => s.id === id);
 const nameOf = (id) => (id === 'chair' ? M.chair.name : id === 'system' ? 'Clerk' : seatOf(id)?.name || 'Unknown');
+const running = () => !!M && (M.busy > 0 || M.seats.some((s) => s.status === 'thinking'));
 
 async function openRoom(id) {
   if (!STATE) await loadState();
   es?.close();
-  M = null; lastSeen = 0;
+  M = null; lastSeen = 0; selId = null; boardDirty = false; newBelow = 0; unread = 0;
+  feedCache.clear(); for (const k of Object.keys(sigs)) delete sigs[k];
   document.body.classList.add('in-room');
   document.body.classList.remove('menu-open');
   app.className = '';
+  app.onclick = null; app.onchange = null; app.oninput = null;
   app.innerHTML = `
   <div class="room" data-pane="chat">
     <section class="seats" id="seats" aria-label="Seats"></section>
     <section class="main" aria-label="Conversation">
+      <div class="conn hidden" id="conn" role="alert">Reconnecting to Conclave… is its window still open on the PC?</div>
       <div class="statusbar" id="statusbar"></div>
-      <div class="feedwrap"><div id="feed" role="log" aria-live="polite"></div><div class="typing" id="typing"></div></div>
+      <div class="feedwrap">
+        <div id="feed" role="log" aria-live="polite"></div>
+        <button class="new-pill hidden" id="newPill" type="button">↓ New messages</button>
+        <div class="typing" id="typing"></div>
+      </div>
       <div class="composer">
         <div class="cin">
-          <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room" title="@Name gives someone the floor; @all addresses everyone"></textarea>
+          <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room" title="@Name gives someone the floor; @all addresses everyone" aria-label="Message the room"></textarea>
           <button class="primary send" id="send" aria-label="Send">↑</button>
         </div>
         <div class="mentions" id="mentions"></div>
@@ -438,72 +542,114 @@ async function openRoom(id) {
     </nav>
   </div>`;
   bindRoom();
+  const input = $('#input');
+  input.value = local.get(`conclave.compose.${id}`, '') || '';
+  autosize(input);
   es = new EventSource(`/api/events?meeting=${encodeURIComponent(id)}`);
   es.addEventListener('meeting', (ev) => { M = JSON.parse(ev.data); renderRoom(); });
-  es.onerror = () => { $('#typing').textContent = 'Reconnecting to the bridge… (is the Conclave window still open?)'; };
+  es.addEventListener('gone', () => { toast('That meeting no longer exists', true); location.hash = '#/'; });
+  es.onopen = () => $('#conn')?.classList.add('hidden');
+  es.onerror = () => $('#conn')?.classList.remove('hidden');
   try { voices = await voiceProvider('browser').listVoices(); } catch { voices = []; }
 }
 
 function renderTop() {
   const style = getStyle(M.styleId);
   const open = M.status === 'open';
+  const busy = running();
+  const notifyOn = canNotify() && local.get(NOTIFY_KEY) && Notification.permission === 'granted';
+  const sig = JSON.stringify([M.title, M.status, M.styleId, M.settings.floor, autoRead, busy, notifyOn, STATE.remote]);
+  if (sig === sigs.top) return;
+  sigs.top = sig;
+  const menuOpen = document.body.classList.contains('menu-open');
   topExtra.innerHTML = `
-    <b id="mTitle" class="title">${esc(M.title)}</b>
+    <b id="mTitle" class="title" title="${esc(M.title)}">${esc(M.title)}</b>
     <span class="pill ${M.status}">${esc(style?.name || '')} · ${esc(M.status)}</span>
     <span class="grow"></span>
+    ${busy ? '<button id="stopBtn" class="danger stop-btn" title="Cancel every running turn and anything queued">■ Stop</button>' : ''}
     <button class="side-btn" id="sideBtn" aria-label="Show the board">📋 Board</button>
     <button class="more-btn" id="moreBtn" aria-label="More actions" aria-haspopup="true">⋯</button>
     <div class="menu-scrim" id="menuScrim"></div>
     <div class="actions" id="actions">
-    <select id="floorSel" title="Who answers when you speak without @mentioning anyone">${Object.entries(FLOOR_MODES).map(([k, v]) => `<option value="${k}" ${M.settings.floor === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+    <select id="floorSel" title="Who answers when you speak without @mentioning anyone" aria-label="Floor">${Object.entries(FLOOR_MODES).map(([k, v]) => `<option value="${k}" ${M.settings.floor === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
     <button id="voteBtn">🗳 Vote</button>
     <button id="readBtn" title="Read new replies aloud">${autoRead ? '🔊 Auto-read on' : '🔈 Auto-read'}</button>
-    <a href="/api/meetings/${M.id}/minutes" target="_blank"><button>Minutes</button></a>
-    <button id="saveMin" title="Write the minutes to the save folder now">Save minutes</button>
+    ${canNotify() ? `<button id="notifyBtn" title="Notify me when a seat replies while this page is in the background">${notifyOn ? '🔔 Notifications on' : '🔕 Notify me'}</button>` : ''}
+    <button id="minutesBtn">Minutes</button>
+    <button id="settingsBtn" title="Title, time box, words per turn, voting rule">Settings</button>
+    <button id="reuseBtn" title="Start a new meeting with the same format, seats and settings">Reuse setup</button>
     ${open ? '<button id="endBtn" class="danger">Adjourn</button>' : '<button id="resumeBtn" class="primary">Resume</button>'}
-    <button id="menuClose" class="more-close" style="font-weight:600">Cancel</button>
+    <button id="menuClose" class="more-close">Cancel</button>
     </div>`;
+  if (menuOpen) document.body.classList.add('menu-open');
   const closeMenu = () => document.body.classList.remove('menu-open');
   $('#moreBtn').onclick = () => document.body.classList.add('menu-open');
   $('#menuScrim').onclick = closeMenu;
   $('#menuClose').onclick = closeMenu;
-  $('#actions').addEventListener('click', (e) => { if (e.target.closest('button') && e.target.id !== 'moreBtn') setTimeout(closeMenu, 0); });
+  $('#actions').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(closeMenu, 0); });
   $('#sideBtn').onclick = () => $('.room')?.classList.toggle('side-open');
-  $('#floorSel').onchange = (e) => api(`meetings/${M.id}`, { method: 'PATCH', body: { settings: { floor: e.target.value } } });
+  $('#stopBtn') && ($('#stopBtn').onclick = () => post(`meetings/${M.id}/stop`).catch((err) => toast(err.message, true)));
+  $('#floorSel').onchange = (e) => api(`meetings/${M.id}`, { method: 'PATCH', body: { settings: { floor: e.target.value } } }).then(() => toast(`Floor: ${FLOOR_MODES[e.target.value].label}`));
   $('#voteBtn').onclick = () => openVote();
   $('#readBtn').onclick = () => { autoRead = !autoRead; if (!autoRead) stopReading(); renderTop(); };
-  $('#saveMin').onclick = async () => { const r = await post(`meetings/${M.id}/minutes`); toast(`Saved ${r.file}`); };
+  $('#notifyBtn') && ($('#notifyBtn').onclick = toggleNotify);
+  $('#minutesBtn').onclick = openMinutes;
+  $('#settingsBtn').onclick = openSettings;
+  $('#reuseBtn').onclick = reuseSetup;
   $('#endBtn') && ($('#endBtn').onclick = () => { if (confirm('Adjourn? Each seat writes a pickup note, and the minutes are saved.')) post(`meetings/${M.id}/adjourn`); });
   $('#resumeBtn') && ($('#resumeBtn').onclick = () => post(`meetings/${M.id}/convene`));
 }
 
+function seatStatus(s) {
+  if (s.status === 'thinking') return `<div class="st"><span class="spin"></span>${WORKING[s.working] || 'Thinking'}… <span data-since="${s.since}"></span></div>`;
+  if (s.benched) return `<div class="st err">Sitting out after ${s.benched.missing ? 'its app could not be found' : 'failed turns'}: ${esc(s.benched.reason || '')}</div>`;
+  if (s.status === 'error') return `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
+  const hand = M.hands.includes(s.id);
+  return `<div class="st">${s.muted ? 'Muted' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${fmtElapsed(Math.round(s.lastMs / 1000))}` : 'Ready'}</div>`;
+}
+
 function renderSeats() {
-  const el = $('#seats');
-  el.innerHTML = M.seats.filter((s) => !s.removed).map((s) => {
-    const hand = M.hands.includes(s.id);
-    let st = '';
-    if (s.status === 'thinking') st = `<div class="st"><span class="spin"></span>Thinking… <span data-since="${s.since}"></span></div>`;
-    else if (s.status === 'error') st = `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
-    else st = `<div class="st">${s.muted ? 'Muted' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${Math.round(s.lastMs / 1000)}s` : 'Ready'}</div>`;
-    return `<div class="seat st-${s.status} ${s.muted ? 'muted' : ''}" data-seat="${s.id}">
+  const lastErr = (s) => M.transcript.findLast((x) => x.kind === 'error' && x.seatId === s.id && x.retry && !x.retried);
+  const seats = M.seats.filter((s) => !s.removed);
+  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, lastErr(s)?.id]), M.hands, !!M.workspace]);
+  if (sig !== sigs.seats) {
+    sigs.seats = sig;
+    const el = $('#seats');
+    el.innerHTML = seats.map((s) => {
+      const err = lastErr(s);
+      return `<div class="seat st-${s.status} ${s.muted ? 'muted' : ''} ${s.benched ? 'benched' : ''}" data-seat="${s.id}">
       <div class="hd">${avatar(s)}<div class="grow"><div class="nm">${esc(s.name)}${s.facilitator ? ' <span class="pill">facilitator</span>' : ''}${s.build && M.workspace ? ' <span class="pill build" title="Creates and edits files in the project folder">builds</span>' : ''}</div><div class="rl" title="${esc(s.role)}">${esc(s.role)}</div></div></div>
-      <div style="margin-top:6px"><span class="prov"><i style="background:${provColor(s.provider)}"></i>${esc(provName(s.provider))}${s.model ? ' · ' + esc(s.model) : ''}</span></div>
-      ${st}
+      <div class="provline"><span class="prov"><i style="background:${provColor(s.provider)}"></i>${esc(provName(s.provider))}${s.model ? ' · ' + esc(s.model) : ''}</span></div>
+      ${seatStatus(s)}
       <div class="acts">
-        ${s.status === 'thinking' ? `<button class="small" data-cancel="${s.id}">Cancel</button>` : `<button class="small" data-floor="${s.id}">Give floor</button><button class="small" data-assign="${s.id}" title="Give this seat a piece of work to deliver in full">Assign…</button>`}
+        ${s.status === 'thinking' ? `<button class="small" data-cancel="${s.id}">Cancel</button>` : `${err ? `<button class="small primary" data-retry="${err.id}">Retry</button>` : ''}<button class="small" data-floor="${s.id}">Give floor</button><button class="small" data-assign="${s.id}" title="Give this seat a piece of work to deliver in full">Assign…</button>`}
+        ${s.benched && s.status !== 'thinking' ? `<button class="small" data-unbench="${s.id}" title="Include it in rounds and votes again">Bring back</button>` : ''}
         <button class="small" data-mute="${s.id}">${s.muted ? 'Unmute' : 'Mute'}</button>
-        ${M.workspace ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Read only' : 'Can build'}</button>` : ''}
-        ${s.status === 'error' ? `<select class="small" data-swap="${s.id}" style="width:auto;padding:2px" title="Switch this seat to another app">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+        ${M.workspace ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Stop building' : 'Let it build'}</button>` : ''}
+        ${s.status === 'error' || s.benched ? `<select class="small" data-swap="${s.id}" title="Switch this seat to another app" aria-label="Switch app">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
       </div></div>`;
-  }).join('') + `<div class="addseats">${STATE.providers.map((p) => `<button class="small" data-addseat="${p.id}">+ ${esc(p.name)}</button>`).join('')}</div>`;
-  const trouble = M.seats.filter((s) => s.status === 'error').length;
+    }).join('') + `<div class="addseats"><button class="small" data-addseat="1">+ Add a seat</button></div>`;
+    fixAvatars(el);
+    tickTimers();
+  }
+  const trouble = M.seats.filter((s) => s.status === 'error' || s.benched).length;
   const badge = $('#seatBadge');
   if (badge) { badge.textContent = trouble; badge.classList.toggle('hidden', !trouble); }
-  fixAvatars(el);
   const names = M.seats.filter((s) => !s.removed && !s.muted).map((s) => s.name);
-  $('#mentions').innerHTML = [...names, 'all'].map((n) => `<button class="small" data-mention="${esc(n)}">@${esc(n)}</button>`).join('');
+  const msig = JSON.stringify(names);
+  if (msig !== sigs.mentions) { sigs.mentions = msig; $('#mentions').innerHTML = [...names, 'all'].map((n) => `<button class="small" data-mention="${esc(n)}">@${esc(n)}</button>`).join(''); }
   const thinking = M.seats.filter((s) => s.status === 'thinking');
-  $('#typing').textContent = thinking.length ? `${thinking.map((s) => s.name).join(', ')} ${thinking.length > 1 ? 'are' : 'is'} thinking…` : '';
+  $('#typing').textContent = thinking.length ? `${thinking.map((s) => s.name).join(', ')} ${thinking.length > 1 ? 'are' : 'is'} ${thinking.every((s) => s.working === 'build') ? 'building' : 'thinking'}…` : '';
+}
+
+function changedHtml(x) {
+  if (!x.changed?.length) return '';
+  const n = x.changed.length + (x.changedMore || 0);
+  const label = { A: 'added', M: 'changed', D: 'deleted', R: 'renamed' };
+  return `<details class="files"><summary>${n} file${n === 1 ? '' : 's'} ${x.reverted ? 'changed (undone)' : 'changed'}${x.sha ? ` · checkpoint ${esc(x.sha)}` : ''}</summary>
+    <ul>${x.changed.map((f) => `<li><span class="fst fst-${esc(f.st)}">${esc(label[f.st] || f.st)}</span> ${esc(f.path)}</li>`).join('')}${x.changedMore ? `<li class="muted">and ${x.changedMore} more</li>` : ''}</ul>
+    ${x.sha && !x.reverted ? `<button class="small" data-revert="${x.id}" title="Undo this turn's changes with git revert">Undo these changes</button>` : ''}
+  </details>`;
 }
 
 function msgHtml(x) {
@@ -512,68 +658,170 @@ function msgHtml(x) {
     return `<div class="msg error" data-id="${x.id}">⚠ ${esc(x.text)} ${x.retry && !x.retried ? `<button class="small" data-retry="${x.id}">Retry</button>` : ''}</div>`;
   }
   if (x.from === 'system') return `<div class="msg system" data-id="${x.id}">${renderMarkdown(x.text)}</div>`;
-  if (x.kind === 'pass') return `<div class="msg pass" data-id="${x.id}">${esc(x.text)}</div>`;
+  if (x.kind === 'pass') return `<div class="msg pass" data-id="${x.id}">${esc(x.text)}${changedHtml(x)}</div>`;
   const seat = seatOf(x.from);
   const isChair = x.from === 'chair';
   const long = (x.text || '').split(/\s+/).length > 120;
   const open = expanded.has(x.id);
   const body = renderMarkdown(x.text || '', names);
-  return `<div class="msg ${isChair ? 'chair' : ''} ${reading?.id === x.id ? 'reading' : ''}" data-id="${x.id}">
+  return `<div class="msg ${isChair ? 'chair' : ''}" data-id="${x.id}">
     <div class="mhead">${isChair ? `<span class="ava" style="background:var(--accent)">${esc(M.chair.name[0] || 'C')}</span>` : avatar(seat)}
       <b>${esc(nameOf(x.from))}</b><span>${esc(isChair ? M.chair.title : seat?.role || '')}</span>
-      <span>· ${new Date(x.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${x.ms ? ` · ${Math.round(x.ms / 1000)}s` : ''}${x.kind === 'ballot' ? ' · ballot' : ''}</span>
-      <span class="mtools"><button class="small" data-read="${x.id}" title="Read aloud">🔈</button><button class="small" data-copy="${x.id}" title="Copy">⧉</button></span></div>
+      <span>· ${new Date(x.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${x.ms ? ` · ${fmtElapsed(Math.round(x.ms / 1000))}` : ''}${x.kind === 'ballot' ? ' · ballot' : ''}</span>
+      <span class="mtools"><button class="small" data-read="${x.id}" title="Read aloud" aria-label="Read aloud">🔈</button><button class="small" data-copy="${x.id}" title="Copy" aria-label="Copy">⧉</button></span></div>
     ${x.summary && !open ? `<div class="kp"><b>Key points</b>${renderMarkdown(x.summary)}</div>` : ''}
     <div class="md ${long && !open ? 'clamp' : ''}">${body}</div>
     ${long ? `<button class="more" data-more="${x.id}">${open ? 'Show less' : 'More'}</button>` : ''}
+    ${changedHtml(x)}
   </div>`;
 }
 
+const msgSig = (x) => [x.kind, x.text, x.summary || '', x.retried ? 1 : 0, x.reverted ? 1 : 0, expanded.has(x.id) ? 1 : 0, x.changed?.length || 0, x.from === 'chair' ? M.chair.name : seatOf(x.from)?.name || '', seatOf(x.from)?.role || ''].join('\u0001');
+const htmlToEl = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+/** Keyed rendering: unchanged messages keep their DOM node, so selections and open details survive. */
 function renderFeed() {
   const feed = $('#feed');
   const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
-  feed.innerHTML = M.transcript.filter((x) => !x.private).map(msgHtml).join('') || '<p class="muted" style="text-align:center">The room is ready.</p>';
-  fixAvatars(feed);
-  if (nearBottom || !lastSeen) feed.scrollTop = feed.scrollHeight;
-  // auto-read new seat replies
-  const fresh = M.transcript.filter((x) => x.ts > lastSeen && seatOf(x.from) && x.kind === 'msg');
-  if (lastSeen && autoRead) for (const x of fresh) enqueueRead(x.id);
+  const msgs = M.transcript.filter((x) => !x.private);
+  if (!msgs.length) {
+    feedCache.clear();
+    feed.innerHTML = '<p class="muted empty-feed">The room is ready.</p>';
+    return;
+  }
+  feed.querySelector('.empty-feed')?.remove();
+  const keep = new Set();
+  const fresh = [];
+  let prev = null;
+  for (const x of msgs) {
+    keep.add(x.id);
+    const sig = msgSig(x);
+    let entry = feedCache.get(x.id);
+    if (!entry || entry.sig !== sig) {
+      const el = htmlToEl(msgHtml(x));
+      if (x.id === selId) el.classList.add('sel');
+      if (reading?.id === x.id) el.classList.add('reading');
+      if (entry) {
+        const openDetails = entry.el.querySelector('details.files')?.open;
+        if (openDetails) el.querySelector('details.files')?.setAttribute('open', '');
+        entry.el.replaceWith(el);
+      } else fresh.push(x);
+      entry = { sig, el };
+      feedCache.set(x.id, entry);
+      fixAvatars(el);
+    }
+    const want = prev ? prev.nextSibling : feed.firstChild;
+    if (entry.el !== want) feed.insertBefore(entry.el, want);
+    prev = entry.el;
+  }
+  for (const [id, e] of feedCache) if (!keep.has(id)) { e.el.remove(); feedCache.delete(id); }
+
+  const first = !lastSeen;
+  const arrived = fresh.filter((x) => x.ts > lastSeen);
+  if (first || nearBottom) { feed.scrollTop = feed.scrollHeight; newBelow = 0; }
+  else if (arrived.length) newBelow += arrived.length;
+  $('#newPill').classList.toggle('hidden', !newBelow);
+  if (newBelow) $('#newPill').textContent = `↓ ${newBelow} new message${newBelow === 1 ? '' : 's'}`;
+  if (!first) {
+    const replies = arrived.filter((x) => seatOf(x.from) && (x.kind === 'msg' || x.kind === 'ballot'));
+    if (autoRead) for (const x of replies.filter((r) => r.kind === 'msg')) enqueueRead(x.id);
+    if (document.hidden && replies.length) { unread += replies.length; notify(replies); }
+  }
+  updateTitle();
   lastSeen = Math.max(lastSeen || 1, ...M.transcript.map((x) => x.ts));
+}
+
+function updateTitle() {
+  if (!M) return;
+  document.title = `${unread ? `(${unread}) ` : ''}${M.title} · Conclave`;
+}
+
+function notify(replies) {
+  if (!canNotify() || !local.get(NOTIFY_KEY) || Notification.permission !== 'granted') return;
+  const x = replies.at(-1);
+  try {
+    const n = new Notification(`${nameOf(x.from)} replied · ${M.title}`, { body: stripMarkdown(x.text || '').slice(0, 160), tag: `conclave-${M.id}` });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch { /* notifications can be blocked by the system */ }
+}
+
+async function toggleNotify() {
+  if (local.get(NOTIFY_KEY) && Notification.permission === 'granted') { local.del(NOTIFY_KEY); sigs.top = null; renderTop(); return; }
+  const p = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  if (p !== 'granted') return toast('Notifications are blocked for this page in the browser settings', true);
+  local.set(NOTIFY_KEY, true);
+  sigs.top = null; renderTop();
+  toast('You will be notified when a seat replies while this page is in the background');
+}
+
+function sideSig() {
+  const pick = { board: [M.board, boardDirty], agenda: M.agenda, list: M.list, actions: M.actions, motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
+  return JSON.stringify([sideTab, pick, M.seats.map((s) => s.name), STATE.remote]);
 }
 
 function renderSide() {
   const counts = { board: M.board ? '•' : '', agenda: M.agenda.length, list: M.list.length, actions: M.actions.length, motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
   const labels = { board: 'Whiteboard', agenda: 'Agenda', list: 'List', actions: 'Actions', motions: 'Motions', votes: 'Votes', assets: 'Assets' };
-  $('#tabs').innerHTML = Object.keys(labels).map((k) => `<button class="tab ${sideTab === k ? 'on' : ''}" data-tab="${k}">${labels[k]}${counts[k] ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('');
+  const tsig = JSON.stringify([sideTab, counts]);
+  if (tsig !== sigs.tabs) {
+    sigs.tabs = tsig;
+    $('#tabs').innerHTML = Object.keys(labels).map((k) => `<button class="tab ${sideTab === k ? 'on' : ''}" data-tab="${k}" role="tab" aria-selected="${sideTab === k}">${labels[k]}${counts[k] ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('');
+  }
   const pane = $('#pane');
-  if (sideTab === 'board') {
-    if (document.activeElement?.id === 'boardText') return; // don't overwrite while the chair is editing
-    pane.innerHTML = `<p class="muted" style="font-size:12px;margin-top:0">The facilitator keeps this up to date with [[BOARD]]. Every seat sees it each turn. You can edit it too.</p><textarea id="boardText" placeholder="Current item, decisions, open questions, positions…">${esc(M.board || '')}</textarea><button class="small" id="saveBoard" style="margin-top:6px">Save whiteboard</button>`;
+  // never sweep away what the chair is typing in the panel
+  const typing = pane.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (typing && sigs.sideTab === sideTab) {
+    if (sideTab === 'board' && boardDirty && M.board !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden');
     return;
   }
-  const item = (it, key, extra = '') => `<li class="${it.done ? 'done' : ''}"><input type="checkbox" data-toggle="${key}:${it.id}" ${it.done ? 'checked' : ''}><span class="grow">${esc(it.text)}<small>${esc(nameOf(it.by || 'chair'))}${extra}</small></span></li>`;
-  if (sideTab === 'agenda') pane.innerHTML = `<ul class="items">${M.agenda.map((a) => item({ ...a, by: 'chair' }, 'agenda')).join('')}</ul><div class="row" style="margin-top:8px"><input id="newAgenda" placeholder="Add an agenda item"><button class="small" id="addAgenda" style="flex:none">Add</button></div>`;
+  const sig = sideSig();
+  if (sig === sigs.side) return;
+  sigs.side = sig; sigs.sideTab = sideTab;
+  if (sideTab === 'board') {
+    if (boardDirty) { if (M.board !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden'); return; }
+    sigs.boardBase = M.board || '';
+    pane.innerHTML = `<p class="muted small-print" style="margin-top:0">The facilitator keeps this up to date with [[BOARD]]. Every seat sees it each turn. You can edit it too.</p>
+      <p class="board-note hidden" id="boardNote">The board changed while you were editing. <b>Save</b> keeps your version; <b>Discard</b> shows the new one.</p>
+      <textarea id="boardText" placeholder="Current item, decisions, open questions, positions…">${esc(M.board || '')}</textarea>
+      <div class="row" style="justify-content:flex-start;margin-top:6px"><button class="small" id="saveBoard" style="flex:none">Save whiteboard</button><button class="small hidden" id="discardBoard" style="flex:none">Discard changes</button></div>`;
+    return;
+  }
+  const item = (it, key, extra = '') => `<li class="${it.done ? 'done' : ''}"><input type="checkbox" data-toggle="${key}:${it.id}" ${it.done ? 'checked' : ''} aria-label="Done"><span class="grow">${esc(it.text)}<small>${esc(nameOf(it.by || 'chair'))}${extra}</small></span></li>`;
+  if (sideTab === 'agenda') pane.innerHTML = `<ul class="items">${M.agenda.map((a) => item({ ...a, by: 'chair' }, 'agenda')).join('') || '<li class="muted">No agenda yet.</li>'}</ul><div class="row" style="margin-top:8px"><input id="newAgenda" placeholder="Add an agenda item" enterkeyhint="done"><button class="small" id="addAgenda" style="flex:none">Add</button></div>`;
   if (sideTab === 'list') pane.innerHTML = `<ul class="items">${M.list.map((i) => item(i, 'list')).join('') || '<li class="muted">Seats add items with [[PROPOSE: …]].</li>'}</ul>`;
   if (sideTab === 'actions') pane.innerHTML = `<ul class="items">${M.actions.map((i) => item(i, 'actions')).join('') || '<li class="muted">Seats propose actions with [[ACTION: @Name — task]].</li>'}</ul>`;
   if (sideTab === 'motions') pane.innerHTML = `<ul class="items">${M.motions.map((o) => `<li><span class="grow">${esc(o.text)}<small>${esc(nameOf(o.by))} · ${esc(o.status)}</small></span>${o.status === 'tabled' ? `<button class="small" data-putvote="${o.id}">Put to vote</button>` : ''}</li>`).join('') || '<li class="muted">Seats move motions with [[MOTION: …]].</li>'}</ul>`;
-  if (sideTab === 'votes') pane.innerHTML = `<ul class="items">${M.votes.slice().reverse().map((v) => `<li><span class="grow"><b>${esc(v.question)}</b>${v.round > 1 ? ` <span class="pill">ballot ${v.round}</span>` : ''}<small>${v.status === 'open' ? `Voting… ${v.ballots.length} of ${M.seats.filter((s) => !s.muted).length} in` : esc(v.options.map((o, i) => `${o}: ${v.result?.scores?.[i] ?? 0}`).join(' · ')) + (v.carried ? ` · carried: ${esc(v.winner)}` : ' · no decision')}</small></span>${v.status === 'closed' && !v.carried ? `<button class="small" data-reballot="${v.id}">Ballot again</button>` : ''}</li>`).join('') || '<li class="muted">Use 🗳 Vote to open a ballot.</li>'}</ul>`;
-  if (sideTab === 'assets') pane.innerHTML = `${M.workspace ? `<p style="font-size:12px;margin-top:0"><span class="muted">Project folder</span><br><code style="word-break:break-all">${esc(M.workspace)}</code><br><button class="small" data-openws="1" style="margin-top:4px">Open folder</button> <button class="small" id="addMat" style="margin-top:4px">Share files from this PC…</button></p>` : '<p><button class="small" id="addMat">Share files from this PC…</button></p>'}<ul class="items">${M.assets.map((a) => `<li><span class="grow"><a href="#" data-goto="${a.msgId}">${esc(a.title)}</a><small>${esc(nameOf(a.from))} · ${a.words || 0} words</small></span></li>`).join('') || '<li class="muted">Seats log deliverables with [[ASSET: title]].</li>'}</ul>`;
+  if (sideTab === 'votes') {
+    pane.innerHTML = `<ul class="items">${M.votes.slice().reverse().map((v) => {
+      const state = v.status === 'open' ? `Voting… ${v.ballots.length} in` : v.status === 'cancelled' ? 'Cancelled' : esc(v.options.map((o, i) => `${o}: ${v.result?.scores?.[i] ?? 0}`).join(' · ')) + (v.carried ? ` · carried: ${esc(v.winner)}` : ' · no decision');
+      return `<li><span class="grow"><b>${esc(v.question)}</b>${v.round > 1 ? ` <span class="pill">ballot ${v.round}</span>` : ''}<small>${state}</small></span>${(v.status === 'closed' && !v.carried) || v.status === 'cancelled' ? `<button class="small" data-reballot="${v.id}">Ballot again</button>` : ''}</li>`;
+    }).join('') || '<li class="muted">Use 🗳 Vote to open a ballot.</li>'}</ul>`;
+  }
+  if (sideTab === 'assets') {
+    const folder = M.workspace ? `<p class="small-print" style="margin-top:0"><span class="muted">Project folder</span><br><code class="path">${esc(M.workspace)}</code></p>` : '';
+    const buttons = `<div class="row" style="justify-content:flex-start">${M.workspace && !STATE.remote ? '<button class="small" data-openws="1" style="flex:none">Open folder</button>' : ''}${STATE.remote ? '' : '<button class="small" id="addMat" style="flex:none">Share files from this PC…</button>'}</div>`;
+    pane.innerHTML = `${folder}${buttons}<ul class="items">${M.assets.map((a) => `<li><span class="grow"><a href="#" data-goto="${a.msgId}">${esc(a.title)}</a><small>${esc(nameOf(a.from))} · ${a.words || 0} words</small></span></li>`).join('') || '<li class="muted">Seats log deliverables with [[ASSET: title]].</li>'}</ul>
+      ${M.docs?.length ? `<h3>Materials</h3><ul class="items">${M.docs.map((d) => `<li><span class="grow">${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name)}${d.kind === 'link' && /^https?:/i.test(d.url) ? `<small><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url)}</a></small>` : d.chars ? `<small>${d.chars.toLocaleString()} characters</small>` : ''}</span></li>`).join('')}</ul>` : ''}`;
+  }
 }
 
-const fmtLeft = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 function renderStatus() {
   const total = M.agenda.length, done = M.agenda.filter((a) => a.done).length;
   const progress = M.progress ?? (total ? Math.round((done / total) * 100) : null);
   const phase = M.agenda.find((a) => !a.done)?.text;
   const bits = [];
+  if (M.saveError) bits.push(`<span class="err-text">⚠ ${esc(M.saveError)}</span>`);
   if (phase) bits.push(`Now: <b>${esc(phase)}</b> <span>(${done}/${total})</span>`);
   if (progress !== null) bits.push(`<span class="bar"><i style="width:${progress}%"></i></span> ${progress}%`);
   if (M.deadline) bits.push(`⏱ <b data-deadline="${M.deadline}">${M.deadline > Date.now() ? fmtLeft(M.deadline - Date.now()) + ' left' : 'time is up'}</b>`);
   if (M.statusLine) bits.push(`“${esc(M.statusLine)}”`);
-  if (M.workspace) bits.push(`📁 <a href="#" data-openws="1" title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</a>${M.checkpoints ? ` · ${M.checkpoints} checkpoints` : ''}`);
+  if (M.workspace) bits.push(`📁 ${STATE.remote ? `<span title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</span>` : `<a href="#" data-openws="1" title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</a>`}${M.checkpoints ? ` · ${M.checkpoints} checkpoints` : ''}`);
   if (M.lastDecision?.carried) bits.push('✔ ' + esc(M.lastDecision.text.slice(-90)));
+  const html = bits.join('<span>·</span>');
+  if (html === sigs.status) return;
+  sigs.status = html;
   const el = $('#statusbar');
-  el.innerHTML = bits.join('<span>·</span>');
+  el.innerHTML = html;
   el.classList.toggle('hidden', !bits.length);
 }
 
@@ -582,18 +830,22 @@ function renderRoom() {
   renderTop(); renderStatus(); renderSeats(); renderFeed(); renderSide();
 }
 
-setInterval(() => {
-  for (const el of $$('[data-since]')) el.textContent = `${Math.max(0, Math.round((Date.now() - Number(el.dataset.since)) / 1000))}s`;
+function tickTimers() {
+  for (const el of $$('[data-since]')) el.textContent = fmtElapsed(Math.max(0, Math.round((Date.now() - Number(el.dataset.since)) / 1000)));
   for (const el of $$('[data-deadline]')) { const left = Number(el.dataset.deadline) - Date.now(); el.textContent = left > 0 ? `${fmtLeft(left)} left` : 'time is up'; }
-}, 1000);
+}
+setInterval(tickTimers, 1000);
 
 function send() {
   const input = $('#input');
   const text = input.value.trim();
   if (!text || !M) return;
   input.value = '';
+  local.del(`conclave.compose.${M.id}`);
   autosize(input);
-  post(`meetings/${M.id}/say`, { text }).catch((e) => { toast(e.message, true); input.value = text; });
+  const feed = $('#feed');
+  feed.scrollTop = feed.scrollHeight; // your own message: follow the conversation
+  post(`meetings/${M.id}/say`, { text }).catch((e) => { toast(e.message, true); input.value = text; autosize(input); });
 }
 
 function openVote(motion, again) {
@@ -610,6 +862,71 @@ function openVote(motion, again) {
     const body = { question: f.question.value, options: f.options.value.split('\n').map((s) => s.trim()).filter(Boolean), method: f.method.value, visibility: f.visibility.value, threshold: Number(f.threshold.value) || 0, motionId: f.motionId.value || undefined };
     try { await post(`meetings/${M.id}/vote`, body); sideTab = 'votes'; renderSide(); } catch (e) { toast(e.message, true); }
   };
+}
+
+async function openAssign(seat) {
+  const dlg = $('#assignDlg');
+  const f = dlg.querySelector('form');
+  f.reset();
+  $('#assignTitle').textContent = `Assign work to ${seat.name}`;
+  $('#assignHint').textContent = seat.build && M.workspace ? `${seat.name} can build: the work is done as files in the project folder, then reported here.` : `${seat.name} delivers the work in full in the room.`;
+  if (await sheet(dlg) !== 'ok') return;
+  const work = f.work.value.trim();
+  if (work) await post(`meetings/${M.id}/floor`, { seatId: seat.id, extra: work });
+}
+
+async function openAddSeat() {
+  const dlg = $('#seatDlg');
+  const f = dlg.querySelector('form');
+  f.reset();
+  f.provider.innerHTML = STATE.providers.map((p) => `<option value="${p.id}">${esc(provShort(p))}${STATE.health?.[p.id] && !STATE.health[p.id].ok ? ' ⚠' : ''}</option>`).join('');
+  f.personaId.innerHTML = `<option value="">None</option>${readyPersonas().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}`;
+  $('#seatRoles').innerHTML = (getStyle(M.styleId).roles || []).map((r) => `<option value="${esc(r)}">`).join('');
+  $('#seatBuildRow').classList.toggle('hidden', !M.workspace);
+  f.build.checked = !!getStyle(M.styleId).build;
+  if (await sheet(dlg) !== 'ok') return;
+  await post(`meetings/${M.id}/add-seat`, { provider: f.provider.value, name: f.name.value.trim(), role: f.role.value.trim(), personaId: f.personaId.value || null, specialization: f.specialization.value.trim(), instructions: f.instructions.value.trim(), build: !!M.workspace && f.build.checked });
+}
+
+async function openSettings() {
+  const dlg = $('#settingsDlg');
+  const f = dlg.querySelector('form');
+  f.title.value = M.title; f.objective.value = M.objective || '';
+  f.maxWords.value = M.settings.maxWords; f.crossCap.value = M.settings.crossCap;
+  f.timeBox.value = M.settings.timeBoxMin ? +(M.settings.timeBoxMin / 60).toFixed(2) : 0;
+  f.voteThreshold.value = String(M.settings.voteThreshold > 0.6 ? 0.667 : M.settings.voteThreshold || 0);
+  f.extraRules.value = M.settings.extraRules || '';
+  if (await sheet(dlg) !== 'ok') return;
+  try {
+    await api(`meetings/${M.id}`, { method: 'PATCH', body: { title: f.title.value, objective: f.objective.value, settings: { maxWords: Number(f.maxWords.value) || 80, crossCap: Number(f.crossCap.value) || 0, timeBoxMin: Math.round((Number(f.timeBox.value) || 0) * 60), voteThreshold: Number(f.voteThreshold.value) || 0, extraRules: f.extraRules.value } } });
+    toast('Settings saved');
+  } catch (e) { toast(e.message, true); }
+}
+
+/** Minutes in the app (a new tab would lose the pairing on an iPhone or iPad home-screen app). */
+async function openMinutes() {
+  const dlg = $('#minDlg');
+  let md = '';
+  try { md = await api(`meetings/${M.id}/minutes`); } catch (e) { return toast(e.message, true); }
+  $('#minBody').innerHTML = renderMarkdown(md.replace(/^- \[ \] /gm, '- ☐ ').replace(/^- \[x\] /gm, '- ☑ '));
+  $('#minCopy').onclick = () => { copyText(md); toast('Minutes copied'); };
+  $('#minSave').onclick = async () => { try { const r = await post(`meetings/${M.id}/minutes`); toast(`Saved ${r.file}`); } catch (e) { toast(e.message, true); } };
+  $('#minClose').onclick = () => dlg.close();
+  dlg.showModal();
+  $('#minBody').scrollTop = 0;
+}
+
+/** Start a new meeting with this one's format, seats and settings. */
+function reuseSetup() {
+  Object.assign(draft, emptyDraft(), {
+    styleId: M.styleId, title: M.title, objective: M.objective || '', agenda: M.agenda.map((a) => a.text).join('\n'), workspace: M.workspace || '',
+    chair: { name: M.chair.name, title: M.chair.title === getStyle(M.styleId).chairTitle ? '' : M.chair.title },
+    seats: M.seats.filter((s) => !s.removed).map((s) => ({ provider: s.provider, name: s.name, role: s.role, specialization: s.specialization, persona: s.persona, personaId: s.personaId || '', instructions: s.instructions, model: s.model, facilitator: !!s.facilitator, build: !!s.build })),
+    settings: { floor: M.settings.floor, maxWords: M.settings.maxWords, crossCap: M.settings.crossCap, extraRules: M.settings.extraRules || '', timeBoxMin: M.settings.timeBoxMin || 0, voteThreshold: M.settings.voteThreshold || 0 },
+  });
+  local.set(DRAFT_KEY, draft);
+  location.hash = '#/';
+  toast('Setup copied. Adjust it and convene. (Add any materials again.)');
 }
 
 // ---- read aloud
@@ -652,50 +969,74 @@ function autosize(el) { el.style.height = 'auto'; el.style.height = `${Math.min(
 
 function bindRoom() {
   const input = $('#input');
+  let composeTimer = null;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-  input.addEventListener('input', () => autosize(input));
+  input.addEventListener('input', () => {
+    autosize(input);
+    clearTimeout(composeTimer);
+    const id = M?.id;
+    composeTimer = setTimeout(() => { if (id) (input.value ? local.set(`conclave.compose.${id}`, input.value) : local.del(`conclave.compose.${id}`)); }, 300);
+  });
   $('#send').onclick = send;
+  const feed = $('#feed');
+  feed.addEventListener('scroll', () => {
+    if (newBelow && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120) { newBelow = 0; $('#newPill').classList.add('hidden'); }
+  }, { passive: true });
+  $('#newPill').onclick = () => { feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' }); newBelow = 0; $('#newPill').classList.add('hidden'); };
   app.onclick = async (e) => {
     const t = e.target;
     const b = t.closest('button, a[data-goto], a[data-openws], [data-closeside]');
     // touch screens: tap a message to show its tools (read aloud, copy); tap again to hide
-    if (!b && matchMedia('(hover: none)').matches && !t.closest('a, textarea, input, select')) {
+    if (!b && matchMedia('(hover: none)').matches && !t.closest('a, textarea, input, select, details')) {
       const msg = t.closest('#feed .msg[data-id]');
       $$('#feed .msg.sel').forEach((x) => { if (x !== msg) x.classList.remove('sel'); });
-      if (msg && msg.querySelector('.mtools')) msg.classList.toggle('sel');
+      if (msg && msg.querySelector('.mtools')) { msg.classList.toggle('sel'); selId = msg.classList.contains('sel') ? msg.dataset.id : null; } else selId = null;
     }
     if (!b || !M) return;
     const d = b.dataset;
     try {
-      if (d.mention) { input.value = `${input.value.replace(/\s*$/, '')}${input.value.trim() ? ' ' : ''}@${d.mention} `.trimStart(); input.focus(); }
+      if (d.mention) { input.value = `${input.value.replace(/\s*$/, '')}${input.value.trim() ? ' ' : ''}@${d.mention} `.trimStart(); input.focus(); autosize(input); }
       else if (d.floor) await post(`meetings/${M.id}/floor`, { seatId: d.floor });
-      else if (d.assign) { const work = prompt(`What should ${seatOf(d.assign).name} deliver?`); if (work) await post(`meetings/${M.id}/floor`, { seatId: d.assign, extra: work }); }
+      else if (d.assign) await openAssign(seatOf(d.assign));
       else if (d.cancel) await post(`meetings/${M.id}/cancel`, { seatId: d.cancel });
       else if (d.mute) await post(`meetings/${M.id}/seat`, { seatId: d.mute, muted: !seatOf(d.mute).muted });
+      else if (d.unbench) await post(`meetings/${M.id}/seat`, { seatId: d.unbench, benched: false });
       else if (d.retry) await post(`meetings/${M.id}/retry`, { msgId: d.retry });
-      else if (d.addseat) { const name = prompt('Name for the new seat (optional):', ''); if (name === null) return; const role = prompt('Role:', 'Participant') || 'Participant'; await post(`meetings/${M.id}/add-seat`, { provider: d.addseat, name, role }); }
+      else if (d.revert) { if (confirm('Undo this turn\'s file changes? Conclave makes a new checkpoint that reverses them; nothing is lost from the history.')) { b.disabled = true; await post(`meetings/${M.id}/revert`, { msgId: d.revert }); toast('Changes undone'); } }
+      else if (d.addseat) await openAddSeat();
       else if (d.more) { expanded.has(d.more) ? expanded.delete(d.more) : expanded.add(d.more); renderFeed(); }
       else if (d.read) { stopReading(); enqueueRead(d.read); }
       else if (d.copy) { copyText(M.transcript.find((x) => x.id === d.copy)?.text || ''); toast('Copied'); }
-      else if (d.pane) { $('.room').dataset.pane = d.pane; $$('#tabbar button').forEach((x) => x.classList.toggle('on', x.dataset.pane === d.pane)); if (d.pane === 'chat') { const f = $('#feed'); f.scrollTop = f.scrollHeight; } }
+      else if (d.pane) { $('.room').dataset.pane = d.pane; $$('#tabbar button').forEach((x) => x.classList.toggle('on', x.dataset.pane === d.pane)); if (d.pane === 'chat') { feed.scrollTop = feed.scrollHeight; newBelow = 0; $('#newPill').classList.add('hidden'); } }
       else if (d.closeside) $('.room')?.classList.remove('side-open');
-      else if (d.tab) { sideTab = d.tab; renderSide(); }
+      else if (d.tab) { sideTab = d.tab; sigs.side = null; renderSide(); }
       else if (d.putvote) openVote(M.motions.find((o) => o.id === d.putvote));
       else if (d.reballot) openVote(null, M.votes.find((v) => v.id === d.reballot));
       else if (d.build) await post(`meetings/${M.id}/seat`, { seatId: d.build, build: !seatOf(d.build).build });
-      else if (d.openws) { e.preventDefault(); post('open-folder', { meeting: M.id }); }
+      else if (d.openws) { e.preventDefault(); await post('open-folder', { meeting: M.id }); }
       else if (b.id === 'addMat') { const files = await pickPath({ mode: 'files', title: 'Share files with the room', start: M.workspace || '' }); for (const p of files || []) await api(`meetings/${M.id}`, { method: 'PATCH', body: { addDoc: { path: p } } }); }
       else if (d.goto) { e.preventDefault(); const el = $(`#feed [data-id="${d.goto}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.classList.add('reading'); setTimeout(() => el?.classList.remove('reading'), 1500); }
-      else if (b.id === 'saveBoard') { await api(`meetings/${M.id}`, { method: 'PATCH', body: { board: $('#boardText').value } }); toast('Whiteboard saved'); $('#boardText').blur(); }
-      else if (b.id === 'addAgenda') { const v = $('#newAgenda').value.trim(); if (v) await api(`meetings/${M.id}`, { method: 'PATCH', body: { addAgenda: v } }); }
-    } catch (err) { toast(err.message, true); }
+      else if (b.id === 'saveBoard') { await api(`meetings/${M.id}`, { method: 'PATCH', body: { board: $('#boardText').value } }); boardDirty = false; sigs.side = null; toast('Whiteboard saved'); $('#boardText').blur(); }
+      else if (b.id === 'discardBoard') { boardDirty = false; sigs.side = null; $('#boardText')?.blur(); renderSide(); }
+      else if (b.id === 'addAgenda') { const v = $('#newAgenda').value.trim(); if (v) { await api(`meetings/${M.id}`, { method: 'PATCH', body: { addAgenda: v } }); $('#newAgenda').value = ''; $('#newAgenda').blur(); } }
+    } catch (err) { toast(err.message, true); b.disabled = false; }
   };
+  app.oninput = (e) => { if (e.target.id === 'boardText') { boardDirty = true; $('#discardBoard')?.classList.remove('hidden'); } };
   app.onchange = (e) => {
     const t = e.target;
-    if (t.dataset.toggle) { const [key, id] = t.dataset.toggle.split(':'); api(`meetings/${M.id}`, { method: 'PATCH', body: { [key]: { id, done: t.checked } } }); }
-    if (t.dataset.swap) post(`meetings/${M.id}/seat`, { seatId: t.dataset.swap, provider: t.value }).then(() => toast('Seat switched. Press Retry on its error to try again.'));
+    if (t.dataset.toggle) { const [key, id] = t.dataset.toggle.split(':'); api(`meetings/${M.id}`, { method: 'PATCH', body: { [key]: { id, done: t.checked } } }).catch((err) => toast(err.message, true)); }
+    if (t.dataset.swap) post(`meetings/${M.id}/seat`, { seatId: t.dataset.swap, provider: t.value }).then(() => toast('Seat switched. Press Retry on its error to try again.')).catch((err) => toast(err.message, true));
   };
+  $('#pane').addEventListener('keydown', (e) => { if (e.target.id === 'newAgenda' && e.key === 'Enter') { e.preventDefault(); $('#addAgenda').click(); } });
 }
+
+// Escape closes the menu and the slide-over board; a hidden page collects unread replies for the title.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  document.body.classList.remove('menu-open');
+  $('.room')?.classList.remove('side-open');
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { unread = 0; updateTitle(); } });
 
 // ======================================================================= routing
 
@@ -703,10 +1044,10 @@ async function route() {
   stopReading();
   const m = location.hash.match(/^#\/m\/(.+)$/);
   if (m) return openRoom(decodeURIComponent(m[1]));
-  es?.close(); es = null;
+  es?.close(); es = null; M = null;
   await loadState().catch((e) => { app.innerHTML = `<div class="card" style="margin:20px">Cannot reach the Conclave bridge: ${esc(e.message)}</div>`; });
   if (STATE) renderHome();
-  if (STATE && !STATE.health) setTimeout(async () => { STATE.health = (await loadState()).health; if (!location.hash.startsWith('#/m/') && STATE.health) { readDraft(); renderHome(); } }, 2500);
+  if (STATE && !STATE.health) setTimeout(async () => { const s = await loadState().catch(() => null); if (s?.health && !location.hash.startsWith('#/m/')) { readDraft(); renderHome(); } }, 2500);
 }
 function fitViewport() {
   const vv = window.visualViewport;

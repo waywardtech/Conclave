@@ -11,13 +11,15 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine } from './engine.mjs';
-import { checkProviders, providerList } from './providers.mjs';
+import { checkProviders, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
+import { STYLES } from '../lib/styles.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const STATIC = { '/': path.join(here, 'public'), '/lib/': path.join(root, 'lib'), '/personas/': path.join(root, 'personas') };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version; } catch { return '2'; } })();
 
 const config = new Config();
 const store = new Store(config);
@@ -25,11 +27,30 @@ const clients = new Map(); // meetingId -> Set(res)
 const listClients = new Set();
 let health = null;
 
+// ---- diagnostics log: one JSON line per AI call and per start/stop, never the prompts themselves
+const LOG_MAX = 1024 * 1024;
+function log(event, data = {}) {
+  try {
+    fs.mkdirSync(config.logDir, { recursive: true });
+    const file = path.join(config.logDir, 'conclave.log');
+    try { if (fs.statSync(file).size > LOG_MAX) fs.renameSync(file, path.join(config.logDir, 'conclave.1.log')); } catch { /* no log yet */ }
+    fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...data }) + '\n');
+  } catch { /* logging must never break a meeting */ }
+}
+
+// ---- live updates: changes to a meeting are sent at most every 150 ms per meeting
+const pending = new Map();
 const engine = new Engine({
   store, config,
+  onCall: (c) => log('call', c),
   onChange(m) {
-    for (const res of clients.get(m.id) || []) send(res, 'meeting', m);
-    for (const res of listClients) send(res, 'list', engine.list());
+    if (pending.has(m.id)) return;
+    pending.set(m.id, setTimeout(() => {
+      pending.delete(m.id);
+      const cur = engine.get(m.id);
+      if (cur) for (const res of clients.get(m.id) || []) send(res, 'meeting', engine.view(cur));
+      for (const res of listClients) send(res, 'list', engine.list());
+    }, 150));
   },
 });
 
@@ -57,7 +78,8 @@ function body(req) {
 function serveStatic(req, res, url) {
   const prefix = ['/lib/', '/personas/'].find((p) => url.pathname.startsWith(p)) || '/';
   const base = STATIC[prefix];
-  let rel = decodeURIComponent(url.pathname.slice(prefix.length));
+  let rel;
+  try { rel = decodeURIComponent(url.pathname.slice(prefix.length)); } catch { return json(res, 400, { error: 'Bad path' }); }
   if (!rel || rel.endsWith('/')) rel += 'index.html';
   const file = path.resolve(base, rel);
   if (!file.startsWith(base + path.sep) && file !== base) return json(res, 403, { error: 'Forbidden' });
@@ -68,8 +90,24 @@ function serveStatic(req, res, url) {
   });
 }
 
+/** Start a program that should outlive nothing and fail quietly (file manager, browser). */
+function launch(cmd, args) {
+  try {
+    const p = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    p.on('error', () => { /* no file manager or browser here: the page still works */ });
+    p.unref();
+  } catch { /* nothing to launch with */ }
+}
+const openWith = (target) => (process.platform === 'win32' ? launch('explorer.exe', [target]) : launch(process.platform === 'darwin' ? 'open' : 'xdg-open', [target]));
+const openBrowser = (link) => (process.platform === 'win32' ? launch('cmd.exe', ['/c', 'start', '', link]) : openWith(link));
+
+// Persona thumbnails that exist, so the room never asks for missing images.
+function thumbs() {
+  try { return fs.readdirSync(STATIC['/personas/']).filter((f) => /\.jpg$/i.test(f)).map((f) => f.replace(/\.jpg$/i, '')); } catch { return []; }
+}
+
 // Long-running chair actions run in the background; the room follows along through events.
-const background = (p) => p.catch((e) => console.error('[conclave]', e));
+const background = (p) => p.catch((e) => { console.error('[conclave]', e); log('error', { message: String(e?.message || e) }); });
 
 async function api(req, res, url, ctx = { remote: false }) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
@@ -91,14 +129,23 @@ async function api(req, res, url, ctx = { remote: false }) {
   }
   if (parts[0] === 'state' && method === 'GET') {
     const { remoteKey, ...safeConfig } = config.get();
-    return json(res, 200, { remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null });
+    return json(res, 200, {
+      version: VERSION, remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), thumbs: thumbs(),
+      logFile: ctx.remote ? null : path.join(config.logDir, 'conclave.log'),
+      providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null,
+    });
   }
-  if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: lanInfo() });
+  if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: ctx.remote ? { remote: true } : lanInfo() });
   if (parts[0] === 'fs' && method === 'POST') return json(res, 200, browse(b));
   if (parts[0] === 'check' && method === 'POST') { health = await checkProviders(config.get()); return json(res, 200, health); }
+  if (parts[0] === 'test-app' && method === 'POST') {
+    const r = await testProvider(String(b.provider || ''), config.get());
+    log('test-app', { provider: b.provider, ...r });
+    return json(res, 200, r);
+  }
   if (parts[0] === 'config' && method === 'POST') {
-    if (ctx.remote) { delete b.lanLobby; delete b.remoteAccess; delete b.remoteKey; }
-    delete b.remoteKey;
+    if (ctx.remote) { delete b.lanLobby; delete b.remoteAccess; }
+    delete b.remoteKey; delete b.recentFolders;
     if (b.dataDir) { try { fs.mkdirSync(b.dataDir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
     store.flush(engine.meetings.values());
     config.set(b);
@@ -108,10 +155,11 @@ async function api(req, res, url, ctx = { remote: false }) {
     return json(res, 200, safe);
   }
   if (parts[0] === 'open-folder' && method === 'POST') {
-    const dir = (b.meeting && engine.get(b.meeting)?.workspace) || config.get().dataDir;
-    const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-    try { spawn(cmd, [dir], { detached: true, stdio: 'ignore' }).unref(); } catch { /* no file manager */ }
-    return json(res, 200, { ok: true });
+    if (ctx.remote) return json(res, 400, { error: 'Folders open on the PC, not on this device' });
+    const dir = b.which === 'logs' ? config.logDir : (b.meeting && engine.get(b.meeting)?.workspace) || config.get().dataDir;
+    fs.mkdirSync(dir, { recursive: true });
+    openWith(dir);
+    return json(res, 200, { ok: true, dir });
   }
   if (parts[0] === 'events' && method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -121,7 +169,8 @@ async function api(req, res, url, ctx = { remote: false }) {
       if (!clients.has(id)) clients.set(id, new Set());
       clients.get(id).add(res);
       const m = engine.get(id);
-      if (m) send(res, 'meeting', m);
+      if (m) send(res, 'meeting', engine.view(m));
+      else send(res, 'gone', { id });
     } else { listClients.add(res); send(res, 'list', engine.list()); }
     const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* gone */ } }, 20000);
     req.on('close', () => { clearInterval(ping); clients.get(id)?.delete(res); listClients.delete(res); });
@@ -133,6 +182,7 @@ async function api(req, res, url, ctx = { remote: false }) {
       const parsed = parseMinutes(b.minutes);
       if (!parsed) return json(res, 400, { error: 'That is not a Conclave minutes file' });
       data = meetingFromMinutes(parsed, b.pickups || null, (p) => `${p}${Math.random().toString(36).slice(2, 9)}`);
+      data.styleId = STYLES.find((s) => s.name === parsed.styleName)?.id || 'roundtable';
     }
     const m = engine.importMeeting(data);
     return json(res, 200, { id: m.id });
@@ -143,6 +193,7 @@ async function api(req, res, url, ctx = { remote: false }) {
     if (method === 'GET') return json(res, 200, engine.list());
     if (method === 'POST') {
       const m = engine.create(b);
+      if (m.workspace) config.rememberFolder(m.workspace);
       if (b.convene !== false) background(engine.convene(m.id));
       return json(res, 200, { id: m.id });
     }
@@ -150,9 +201,9 @@ async function api(req, res, url, ctx = { remote: false }) {
   const id = parts[1];
   const action = parts[2];
   if (!action) {
-    if (method === 'GET') { const m = engine.get(id); return m ? json(res, 200, m) : json(res, 404, { error: 'Meeting not found' }); }
+    if (method === 'GET') { const m = engine.get(id); return m ? json(res, 200, engine.view(m)) : json(res, 404, { error: 'Meeting not found' }); }
     if (method === 'DELETE') { engine.remove(id); return json(res, 200, { ok: true }); }
-    if (method === 'PATCH') return json(res, 200, engine.patchMeeting(id, b));
+    if (method === 'PATCH') { engine.patchMeeting(id, b); return json(res, 200, { ok: true }); }
   }
   engine.need(id);
   switch (action) {
@@ -161,14 +212,16 @@ async function api(req, res, url, ctx = { remote: false }) {
     case 'floor': background(engine.giveFloor(id, b.seatId, b.extra)); return json(res, 200, { ok: true });
     case 'retry': background(engine.retry(id, b.msgId)); return json(res, 200, { ok: true });
     case 'cancel': engine.cancel(id, b.seatId); return json(res, 200, { ok: true });
+    case 'stop': return json(res, 200, { cancelled: engine.stop(id) });
+    case 'revert': await engine.revert(id, b.msgId); return json(res, 200, { ok: true });
     case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
     case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
-    case 'seat': return json(res, 200, engine.patchSeat(id, b.seatId, b));
-    case 'add-seat': engine.addSeat(id, b); return json(res, 200, { ok: true });
+    case 'seat': engine.patchSeat(id, b.seatId, b); return json(res, 200, { ok: true });
+    case 'add-seat': { const s = engine.addSeat(id, b); return json(res, 200, { ok: true, seatId: s.id }); }
     case 'minutes': {
       if (method === 'POST') return json(res, 200, { file: engine.saveMinutes(id) });
       const { minutesMarkdown } = await import('./minutes.mjs');
-      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' });
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(minutesMarkdown(engine.get(id)));
     }
     case 'export': {
@@ -180,7 +233,7 @@ async function api(req, res, url, ctx = { remote: false }) {
   }
 }
 
-// ---- this PC's files: a folder picker for the project folder and materials (localhost only)
+// ---- this PC's files: a folder picker for the project folder and materials
 function roots() {
   if (process.platform !== 'win32') return ['/'];
   const out = [];
@@ -191,13 +244,18 @@ function browse({ path: p, op = 'list', name, git }) {
   if (op === 'mkdir') {
     const dir = path.resolve(String(p || os.homedir()), String(name || '').replace(/[<>:"/\\|?*]+/g, '-').trim() || 'New project');
     fs.mkdirSync(dir, { recursive: true });
-    let gitOk = false;
-    if (git && !fs.existsSync(path.join(dir, '.git'))) gitOk = spawnSync('git', ['init', '-q'], { cwd: dir, windowsHide: true }).status === 0;
-    return { path: dir, git: gitOk || fs.existsSync(path.join(dir, '.git')) };
+    let gitOk = false, gitMissing = false;
+    if (git && !fs.existsSync(path.join(dir, '.git'))) {
+      const r = spawnSync('git', ['init', '-q'], { cwd: dir, windowsHide: true });
+      gitOk = r.status === 0;
+      gitMissing = !!r.error;
+    }
+    return { path: dir, git: gitOk || fs.existsSync(path.join(dir, '.git')), gitMissing };
   }
   if (!p) {
     const home = os.homedir();
-    const quick = [['Home', home], ['Documents', path.join(home, 'Documents')], ['Desktop', path.join(home, 'Desktop')], ['Downloads', path.join(home, 'Downloads')], ...findDriveFolders().map((d) => ['Google Drive', d])]
+    const recent = (config.get().recentFolders || []).map((d) => [`↺ ${path.basename(d) || d}`, d]);
+    const quick = [...recent, ['Home', home], ['Documents', path.join(home, 'Documents')], ['Desktop', path.join(home, 'Desktop')], ['Downloads', path.join(home, 'Downloads')], ...findDriveFolders().map((d) => ['Google Drive', d])]
       .filter(([, d]) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
     return { path: '', parent: null, quick, dirs: roots().map((r) => ({ name: r, path: r })), files: [] };
   }
@@ -307,26 +365,50 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, '127.0.0.1', () => {
   const link = `http://localhost:${port}/`;
-  console.log(`\n  Conclave is running: ${link}`);
+  console.log(`\n  Conclave ${VERSION} is running: ${link}`);
   console.log(`  Meetings are saved in: ${config.get().dataDir}`);
   console.log('  Keep this window open while you meet. Press Ctrl+C to stop.\n');
-  if (process.argv.includes('--open')) {
-    const cmd = process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', link]] : process.platform === 'darwin' ? ['open', [link]] : ['xdg-open', [link]];
-    try { spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { /* open it by hand */ }
-  }
+  log('start', { version: VERSION, port, dataDir: config.get().dataDir, node: process.version, platform: process.platform });
+  if (process.argv.includes('--open')) openBrowser(link);
   if (config.get().lanLobby) setLanLobby(true);
   if (config.get().remoteAccess) setRemote(true);
+  setInterval(() => engine.tick(), Number(process.env.CONCLAVE_TICK_MS) || 30000).unref();
   checkProviders(config.get()).then((h) => {
     health = h;
+    log('apps', Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v.ok ? v.version : `missing: ${v.error}`])));
     for (const [id, r] of Object.entries(h)) if (id !== 'demo') console.log(`  ${r.ok ? '✓' : '✗'} ${id}: ${r.ok ? r.version : r.error}`);
     console.log('');
   });
 });
 server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') console.error(`\n  Port ${port} is busy: Conclave may already be running. Open http://localhost:${port}/\n`);
-  else console.error(e);
-  process.exit(1);
+  if (e.code !== 'EADDRINUSE') { console.error(e); process.exit(1); }
+  // Already running (a second double-click)? Then just open the room that is there.
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/state', headers: { host: `localhost:${port}` }, timeout: 3000 }, (res) => {
+    let data = '';
+    res.on('data', (c) => { data += c; });
+    res.on('end', () => {
+      let ours = false;
+      try { ours = !!JSON.parse(data).providers; } catch { /* something else */ }
+      if (ours) {
+        console.log(`\n  Conclave is already running: http://localhost:${port}/ (opening it now)\n`);
+        if (process.argv.includes('--open')) openBrowser(`http://localhost:${port}/`);
+        process.exit(0);
+      }
+      console.error(`\n  Port ${port} is used by another program. Close it, or set "port" in ${config.file}.\n`);
+      process.exit(1);
+    });
+  });
+  req.on('error', () => { console.error(`\n  Port ${port} is busy. Close the program using it, or set "port" in ${config.file}.\n`); process.exit(1); });
 });
-const stop = () => { store.flush(engine.meetings.values()); process.exit(0); };
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+
+// Closing the window (Windows sends SIGHUP), Ctrl+C or Ctrl+Break: stop the AI apps, save, exit.
+let stopping = false;
+const stop = (sig) => {
+  if (stopping) return;
+  stopping = true;
+  engine.abortAll();
+  store.flush(engine.meetings.values());
+  log('stop', { signal: sig });
+  process.exit(0);
+};
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) { try { process.on(sig, () => stop(sig)); } catch { /* not on this platform */ } }

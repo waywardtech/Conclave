@@ -38,6 +38,7 @@ async function refresh() {
   $('#sum').textContent = `${ms.length} conclaves · ${live} in session · ${working} working now`;
   $('#grid').innerHTML = ms.map(card).join('') || '<div class="empty">No conclaves yet.</div>';
   if (readonly) { $('#lan').textContent = 'Read-only view'; return; }
+  if (data.lan?.remote) { $('#lan').textContent = ''; return; } // a paired iPad or iPhone: the PC owns this setting
   const l = data.lan || {};
   $('#lan').innerHTML = `<label class="lan" style="margin:0"><input type="checkbox" id="lanOn" ${l.on ? 'checked' : ''}>Show this lobby on my home network (read-only)</label>${l.url ? ` <a href="${esc(l.url)}">${esc(l.url)}</a>` : ''}`;
   $('#lanOn').onchange = async (e) => {

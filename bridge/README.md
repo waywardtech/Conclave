@@ -40,26 +40,37 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
 ## Use it
 
 - **Home screen:**
-  - Pick a template or a meeting style.
-  - Name the seats and pick each one's app, persona, role and instructions. Choose a facilitator.
-  - Add materials: text files, pasted drafts or links. Every seat gets them in its briefing.
-  - Press **Convene**. A roll call confirms who is present.
+  - Pick a template or a meeting style. Its setup scrolls into view.
+  - Name the seats and pick each one's app, persona, role and instructions. Tick a facilitator (or none), and use **↑** to change who speaks first.
+  - Add materials: files from this PC, pasted drafts or links. Every seat gets them in its briefing.
+  - Press **Convene** in the bar at the bottom. A roll call confirms who is present.
+  - The setup is remembered if you reload or restart; **Reset** clears it.
+  - **Test** next to each app sends it a one-word prompt, so you know it is signed in before a meeting.
 - **The room:**
-  - Type to the room. `@Name` gives that seat the floor, and `@all` addresses everyone.
+  - Type to the room. `@Name` gives that seat the floor, and `@all` addresses everyone. A half-written message is kept if you leave the room.
   - With no @mention, the floor rule at the top decides who answers: around the table, open floor, or recognized only.
+  - **■ Stop** appears while anything is running. It cancels every running turn and everything queued behind it.
+  - If you scroll up to read, new replies show a **↓ new messages** button instead of pulling you down.
+  - **Notify me** (on the PC) sends a desktop notification when a seat replies while the page is in the background. The tab title also counts unread replies.
+  - **Settings** changes the title, objective, words per turn, cross-talk cap, time box and voting rule mid-meeting.
+  - **Minutes** opens the minutes in the app, to copy or save to the folder.
+  - **Reuse setup** starts a new meeting with the same format, seats and settings.
 - **Seat cards:**
-  - **Give floor** asks a seat to speak, and **Assign…** gives it a piece of work to deliver in full.
-  - **Cancel** stops a seat that is still thinking. **Mute** benches a seat.
-  - If an app fails, its card shows the app's own error, for example a usage limit. Press **Retry**, or switch the seat to another app.
+  - **Give floor** asks a seat to speak, and **Assign…** gives it a piece of work to deliver in full (several lines are fine).
+  - **Cancel** stops a seat that is still thinking. **Mute** benches a seat. **+ Add a seat** brings in another one mid-meeting.
+  - If an app fails, its card shows the app's own error with what to do, for example "not signed in: run `codex` once". Press **Retry**, or switch the seat to another app.
+  - A seat whose turn fails twice in a row (or whose app is missing) **sits out**: it is skipped in rounds and votes, so errors do not pile up. **Retry**, **Bring back**, switching its app, or an @mention gives it another go.
 - **Side panel:**
-  - **Whiteboard:** kept by the facilitator. Every seat sees it on every turn.
+  - **Whiteboard:** kept by the facilitator. Every seat sees it on every turn. If it changes while you are editing it, your edits are kept until you save or discard them.
   - **Agenda, List, Actions, Motions:** filled from the `[[PROPOSE]]`, `[[ACTION]]` and `[[MOTION]]` tags. **Put to vote** opens a ballot.
-  - **Assets:** deliverables logged with `[[ASSET]]`.
-- **Votes:** one choice, approval or ranked (Borda). Ballots can be open, roll call or secret.
+  - **Assets:** deliverables logged with `[[ASSET]]`, and the meeting's materials.
+- **Build turns:** with a git project folder, each build reply lists the files it added, changed or deleted, and **Undo these changes** reverses that turn with `git revert` (the history is kept).
+- **Votes:** one choice, approval or ranked (Borda). Ballots can be open, roll call or secret. "Two-thirds" carries with exactly two-thirds of the ballots.
+- **Time box:** reminders at one hour left, ten minutes left, and when time is up.
 - **Adjourn:**
   - Each seat writes a pickup note, and the minutes are saved as Markdown in the save folder.
   - **Resume** continues the same meeting with its whole history. Nothing is lost between sessions.
-- **Import:** brings in a Conclave 1 export (`.conclave.json`), or minutes `.md` together with the pickups `.json`. ChatGPT seats become Codex seats.
+- **Import:** brings in a `.conclave.json` (Conclave 1 or 2), or minutes `.md` with the pickups `.json`. Conclave 2 minutes import back with their seats, apps, facilitator, whiteboard and conversation. ChatGPT seats become Codex seats.
 
 ## Formats
 
@@ -153,10 +164,18 @@ turn it on in a café or on hotel Wi-Fi.
 - **Stateless turns:** every call carries the briefing, the whiteboard, the recent transcript and
   what is asked now. No chat session can go stale, and resuming is just reopening the meeting.
 - **Read-only seats:**
-  - Claude runs with its shell, edit and web tools turned off. Codex runs in its read-only sandbox.
-  - Each app runs in an empty work folder, so none of them can see your files.
+  - Claude runs with its shell and web tools turned off. Codex runs in its read-only sandbox. Gemini refuses anything that needs approval.
+  - Without a project folder, each app runs in an empty work folder, so none of them can see your files.
+- **Small turns:** Claude Code gets only the tools a turn needs (none for talk, read-only tools
+  with a project folder, file editing for build turns). Its full tool set would add about 30,000
+  tokens to every call, so this keeps each turn roughly 5 to 10 times lighter on your plan's usage.
+  Long documents are excerpted when the seats can open the full file in the project folder.
 - **Time limit:** the default is 240 seconds per turn, and you can change it on the home screen.
   When the limit is reached, the app and everything it started are stopped.
+- **Closing the window** (or Ctrl+C) stops any AI app still working and saves every meeting first.
+  Starting Conclave when it is already running just opens the room.
+- **Diagnostics log:** `%APPDATA%\Conclave\logs\conclave.log` records each call's app, time and
+  result (never the prompts or replies). The Save folder card links to it.
 - **Security:**
   - The bridge listens only on `127.0.0.1`.
   - It only accepts actions from its own page, so other websites cannot drive it.
@@ -166,13 +185,20 @@ turn it on in a café or on hotel Wi-Fi.
 ## Tests
 
 ```
-node bridge/test/run.mjs
+npm test
 ```
 
-The tests use fake `claude`, `codex` and `gemini` programs, so they need no accounts. They cover:
-- each app's output format, multi-line prompts, the time limit, cancel, and app errors with Retry;
-- roll call, floor rules, @mentions, facilitator summaries and the whiteboard;
-- tags, motions and votes, and the loop cap;
-- adjourn, minutes and pickups, resume, restarting the bridge, and importing a Conclave 1 export.
+The tests use fake `claude`, `codex` and `gemini` programs that answer in each real app's format
+(including how each fails when it is not signed in), so they need no accounts. There are four suites:
+- `run.mjs`: each app's output format, multi-line prompts, the time limit, cancel, app errors with
+  Retry, roll call, floor rules, @mentions, summaries, the whiteboard, tags, votes, the loop cap,
+  adjourn, minutes, resume, restarting the bridge, and importing a Conclave 1 export.
+- `build.mjs`: formats, project folders and the picker, build seats, git checkpoints, the lobby and
+  its network copy, councils with two-thirds votes, and the blank start.
+- `ios.mjs`: iPhone (portrait and landscape) and iPad layouts, touch targets, sheets, dark mode and
+  pairing security.
+- `qa.mjs`: Stop, seats that sit out, deleting a running meeting, Undo, minutes that import back,
+  time-box reminders, the diagnostics log, clean shutdown, and a room that keeps your selection and
+  half-typed fields while seats reply.
 
 Credits: the Windows launcher handling follows the approach of Frenemy (see THIRD-PARTY-NOTICES.md).
