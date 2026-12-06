@@ -82,11 +82,13 @@ function pickPath({ mode = 'folder', title, start } = {}) {
     let seq = 0;
     const load = async (p) => {
       const mine = ++seq;
+      const typedBefore = $('#fsPath').value;
       let r;
       try { r = await post('fs', { path: p }); } catch (e) { if (mine === seq) toast(e.message, true); return; }
       if (mine !== seq) return; // a newer request (typed path, click) superseded this one
       cur = r.path;
-      $('#fsPath').value = r.path;
+      // never overwrite a path the user typed while this listing was loading
+      if ($('#fsPath').value === typedBefore) $('#fsPath').value = r.path;
       $('#fsUp').disabled = r.parent === null;
       $('#fsUp').onclick = () => load(r.parent || '');
       $('#fsQuick').innerHTML = (r.quick || []).map(([n, d]) => `<button class="chip small" data-go="${esc(d)}" title="${esc(d)}">${esc(n)}</button>`).join('');

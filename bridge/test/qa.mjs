@@ -312,6 +312,16 @@ try {
   await p.reload();
   await p.waitForSelector('#title');
   check('the setup on the home screen survives a reload', (await p.inputValue('#title')) === 'Draft that should survive');
+  // the folder picker never overwrites a path typed while its first listing is still loading
+  let delayed = false;
+  await p.route('**/api/fs', async (route) => { if (!delayed) { delayed = true; await sleep(1500); } await route.continue(); });
+  await p.click('#pickWs');
+  await p.waitForSelector('#fsDlg[open]');
+  await p.fill('#fsPath', os.tmpdir());
+  await sleep(2200);
+  check('the folder picker keeps a path typed while it is loading', (await p.inputValue('#fsPath')) === os.tmpdir() && delayed);
+  await p.click('#fsCancel');
+  await p.unroute('**/api/fs');
   check('picking a format scrolls its setup into view', await p.evaluate(async () => {
     document.querySelector('#app').scrollTop = 0;
     document.querySelector('[data-style="tech-council"]').click();
