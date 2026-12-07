@@ -18,7 +18,7 @@ including the way each fails when it is not signed in.
 | `bridge/test/run.mjs` | 38 | App output formats, multi-line prompts, time limit, cancel, errors with Retry, roll call, floor rules, @mentions, summaries, whiteboard, tags, votes, the loop cap, adjourn, minutes, resume, restart, Conclave 1 import |
 | `bridge/test/build.mjs` | 35 | Formats and fast starts, project folders and the picker, build seats per app, git checkpoints, status and progress tags, the time box, two-thirds votes, the lobby and its network copy, the blank start |
 | `bridge/test/ios.mjs` | 42 | iPhone 15 Pro (portrait and landscape) and iPad Pro 11 (portrait and landscape): layout, 44-point touch targets, 16-pixel fields, tab bar, sheets, dark mode; pairing security |
-| `bridge/test/qa.mjs` | 51 | Real error formats and sign-in hints, Claude's tool sets per turn, the flag fallback, Stop, seats that sit out, deleting a running meeting, Undo, minutes round trip, two-thirds edge cases, time-box reminders, the diagnostics log, a second launch, clean shutdown, and a room that keeps selections and half-typed fields while seats reply |
+| `bridge/test/qa.mjs` | 52 | Real error formats and sign-in hints, Claude's tool sets per turn, the flag fallback, Stop, seats that sit out, deleting a running meeting, Undo, minutes round trip, two-thirds edge cases, time-box reminders, the diagnostics log, a second launch, clean shutdown, and a room that keeps selections and half-typed fields while seats reply |
 
 The check counts are the `check(…)` calls in each file; several run in loops.
 

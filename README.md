@@ -118,7 +118,7 @@ Conclave 2.1.1 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (166 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (167 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
 | iPad and iPhone | Layouts, touch targets and pairing tested in emulation (iPhone 15 Pro, iPad Pro 11); a physical-device session is not yet recorded |
