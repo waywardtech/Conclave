@@ -61,7 +61,8 @@ try {
   const cards = await page.$$eval('.scard', (els) => els.map((e) => e.dataset.style));
   check('hackathon, council and blank formats are offered', ['hack-game', 'hack-robotics', 'hack-enterprise', 'hack-ai', 'skunkworks', 'tech-council', 'papal-conclave', 'star-council', 'blank'].every((x) => cards.includes(x)), `${cards.length} formats`);
   await page.click('[data-style="hack-game"]');
-  check('fast start fills the ant farm jam', (await page.inputValue('#title')) === 'Game jam: AI ant farm' && /ant farm/i.test(await page.inputValue('#objective')));
+  check('the game jam fast start works for any game', (await page.inputValue('#title')) === 'Game jam: <working title>' && (await page.inputValue('#objective')) === '' && !/\bants?\b/i.test(await page.$$eval('.seat-edit input[data-k="specialization"]', (els) => els.map((e) => e.value).join(' '))));
+  await page.fill('#title', 'Game jam: AI ant farm');
   check('build seats are on by default for a hackathon', (await page.$$eval('.seat-edit input[data-k="build"]', (els) => els.map((e) => e.checked))).every(Boolean));
   check('the time box defaults to the weekend', (await page.inputValue('#timeBox')) === '48');
   await page.fill('#timeBox', '2');

@@ -16,7 +16,7 @@ on your own computer, through the subscriptions you already pay for.</p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-<img src="https://img.shields.io/badge/version-2.1.0-6e5ce6" alt="Version 2.1.0">
+<img src="https://img.shields.io/badge/version-2.1.1-6e5ce6" alt="Version 2.1.1">
 <img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
 </p>
@@ -114,7 +114,7 @@ documents are excerpted when seats can open the full file themselves. Details ar
 
 ## Where it stands
 
-Conclave 2.1 is a working release with an honest test record.
+Conclave 2.1.1 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|

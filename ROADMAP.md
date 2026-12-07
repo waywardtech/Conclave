@@ -8,7 +8,7 @@ Plans, not promises. Each item ships only with tests and an honest entry in [TES
 - Record a full Windows session from `Conclave.cmd`: launcher, `.cmd` apps, firewall prompt, Google
   Drive save folder, shutdown.
 - Record a physical iPhone and iPad session over the home network, including Dynamic Type.
-- Run a real multi-hour game jam (the AI ant farm fast start) and publish its minutes and lessons.
+- Run a real multi-hour game jam with the Game Jam fast start and publish its minutes and lessons.
 
 ## Next (2.2)
 

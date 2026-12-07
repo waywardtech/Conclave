@@ -1,15 +1,21 @@
 # Changelog
 
-## Unreleased: documentation for a public release
+## 2.1.1 (6 December 2026): point release
 
-- A rewritten README for a general reader, with an honest validation table and fresh screenshots.
-- New: [How it works](docs/ARCHITECTURE.md), [Troubleshooting](docs/TROUBLESHOOTING.md),
-  [Testing](TESTING.md), [Security](SECURITY.md), [Privacy](PRIVACY.md), [Roadmap](ROADMAP.md),
-  [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [AGENTS.md](AGENTS.md),
-  [article notes](ARTICLE_NOTES.md), [architecture decision records](docs/adr/) and
-  [per-release notes](docs/releases/).
-- Issue and pull request templates, and a release workflow that tests the tagged code and attaches
-  `Conclave-<version>.zip` to each published release automatically.
+- **Fix:** the folder picker no longer replaces a path you typed while its first listing was still
+  loading (Enter then opened the wrong folder). Found by CI on GitHub's runners; a new check
+  reproduces it.
+- **Game jam for any game:** the Game Jam fast start is now a neutral template. You reveal the theme
+  and brief at kickoff, instead of every jam starting from the ant farm example.
+- **Documentation for a public release:**
+  - A rewritten README for a general reader, with an honest validation table and fresh screenshots.
+  - New: [How it works](docs/ARCHITECTURE.md), [Troubleshooting](docs/TROUBLESHOOTING.md),
+    [Testing](TESTING.md), [Security](SECURITY.md), [Privacy](PRIVACY.md), [Roadmap](ROADMAP.md),
+    [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [AGENTS.md](AGENTS.md),
+    [article notes](ARTICLE_NOTES.md), [architecture decision records](docs/adr/) and
+    [per-release notes](docs/releases/).
+  - Issue and pull request templates, and a release workflow that tests the tagged code and attaches
+    `Conclave-<version>.zip` to each published release automatically.
 
 ## 2.1.0 (6 December 2026): quality-of-life and robustness pass
 

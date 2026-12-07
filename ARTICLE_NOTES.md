@@ -12,7 +12,7 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | First commit: 12 November 2026 | `git log` |
 | Conclave 1, a Chrome extension driving chat websites, final release v1.12.2 | Tag `v1.12.2`, branch `conclave-1` |
 | Conclave 2 (the command-line bridge): 23 November 2026 | Tag `v2.0.0`, [release notes](docs/releases/2.0.0.md) |
-| Conclave 2.1 (quality pass against the real apps): 6 December 2026 | [Release notes](docs/releases/2.1.0.md) |
+| Conclave 2.1 (quality pass against the real apps): 6 December 2026; point release 2.1.1 the same day | [Release notes](docs/releases/2.1.0.md), [2.1.1](docs/releases/2.1.1.md) |
 | 33 meeting formats in five groups (8 build, 12 councils, 7 debate, 5 discussion, 1 blank); 12 fast starts | `lib/styles.js`, `lib/styles-more.js` |
 | AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |

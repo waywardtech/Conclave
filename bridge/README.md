@@ -78,7 +78,7 @@ The home screen groups the formats. Click a card for a fast start: its template 
 its roles, agenda, time box and voting rule applied to your seats.
 
 - **Hackathons and build teams:**
-  - Game Jam, including the *AI ant farm* fast start.
+  - Game Jam, a fast start for any game: you reveal the theme and brief at kickoff.
   - Robotics Hackathon.
   - Enterprise Delivery Hackathon, a one-day build.
   - AI Agents Hackathon.
