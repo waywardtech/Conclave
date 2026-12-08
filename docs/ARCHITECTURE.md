@@ -53,10 +53,11 @@ flowchart LR
    and resuming a meeting a week later is just another turn.
 3. **The app is run.** `providers.mjs` chooses the flags for the turn's file access (none, read, or
    write for build turns) and `spawn.mjs` runs the app in the project folder, or in an empty work
-   folder when there is none. The prompt goes in on stdin. One turn per seat runs at a time; turns
-   for the same seat queue.
-4. **The answer is read.** Claude Code and Gemini CLI answer in JSON; Codex writes its final
-   message to a file. Failures are cleaned of progress noise and explained ("not signed in: run
+   folder when there is none. The prompt goes in on stdin (for Antigravity CLI, wrapped as one
+   stream-json message, because its `-p` flag takes the prompt as an argument). One turn per seat
+   runs at a time; turns for the same seat queue.
+4. **The answer is read.** Claude Code and Gemini CLI answer in JSON; Antigravity CLI streams JSON
+   events and the last `result` event carries the answer; Codex writes its final message to a file. Failures are cleaned of progress noise and explained ("not signed in: run
    `codex` once").
 5. **Tags are applied.** The reply's inline tags update the meeting: `[[PROPOSE]]`, `[[ACTION]]`,
    `[[MOTION]]`, `[[HAND]]`, `[[PASS]]`, `[[VOTE]]`, `[[BOARD]]`, `[[ASSET]]`, and the facilitator's
@@ -95,6 +96,13 @@ session.
 | Claude Code | no tools | read, search | read, search, edit, write (`acceptEdits`); no shell or web |
 | Codex | `--sandbox read-only` | `--sandbox read-only` | `--sandbox workspace-write` |
 | Gemini CLI | headless default: tools needing approval are refused | same | `--approval-mode auto_edit`: edits allowed, shell refused |
+| Antigravity CLI | `--settings` denies `write_file`, `read_file`, `command`, `read_url` and `mcp` | same, but reading is allowed | never builds: runs as a talk turn |
+
+Antigravity CLI is talk-only because its file writes cannot be fenced to the project folder: by
+default it writes anywhere, and a deny rule always wins over an allow rule, so "allow this folder,
+deny the rest" denies everything. The per-call `--settings` are for that session only and never
+saved. Its web search is not covered by these rules; like Gemini CLI's, it goes to the app's own
+maker.
 
 ## Persistence
 

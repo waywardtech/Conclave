@@ -14,6 +14,9 @@ plans. Letting several AI apps change a folder on the user's computer needs firm
   each app's strictest setting that still allows edits: Claude Code `acceptEdits` with no shell or
   web tools; Codex `workspace-write`; Gemini CLI `auto_edit`, where headless mode refuses commands.
 - No build seat runs shell commands. Projects that need a build step are built by the chair.
+- An app whose edits cannot be held to the project folder does not build at all. Antigravity CLI
+  (added 2026-12-07) is the first: its deny rules override its allow rules, so it cannot be told
+  "this folder only". Its seats are talk-only, with writes denied on every call.
 - In a git project folder, each build turn is committed as a checkpoint (without hooks or signing
   prompts, so a checkpoint never blocks); the reply lists the files changed, and **Undo** reverts that
   commit, keeping the history.

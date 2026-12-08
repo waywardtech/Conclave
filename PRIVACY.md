@@ -6,10 +6,12 @@ authors.
 ## What leaves your computer
 
 Each AI seat's prompt (the meeting briefing, the materials, the conversation so far and the current
-request) is sent by **that seat's own app** (Claude Code, Codex or Gemini CLI) to **its maker**
-(Anthropic, OpenAI or Google), signed in with your account, under that service's terms and privacy
-policy. This is the only way meeting content leaves your computer. In a meeting with three apps,
-all three makers receive the meeting's conversation. Choose the seats with that in mind.
+request) is sent by **that seat's own app** (Claude Code, Codex, Gemini CLI or Antigravity CLI) to
+**its maker** (Anthropic, OpenAI, or Google for both Gemini CLI and Antigravity CLI), signed in with
+your account, under that service's terms and privacy policy. This is the only way meeting content
+leaves your computer. In a meeting with several apps, every one of their makers receives the
+meeting's conversation. Choose the seats with that in mind. Gemini CLI and Antigravity CLI can also
+run their own web searches, which go to Google.
 
 When a project folder is set, seats can read the files in it, and what they read becomes part of
 what their app sends to its maker.

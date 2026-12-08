@@ -25,7 +25,7 @@ body:
     attributes:
       label: AI apps and versions
       description: From the home screen's "AI apps on this computer" card.
-      placeholder: "Claude Code 2.1.337, Codex 0.174.0, Gemini CLI 0.72.0"
+      placeholder: "Claude Code 2.1.337, Codex 0.174.0, Gemini CLI 0.72.0, Antigravity CLI 1.5.25"
   - type: dropdown
     id: device
     attributes:

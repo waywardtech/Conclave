@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, SUMMARY_THRESHOLD } from '../lib/protocol.js';
 import { getStyle, STYLES } from '../lib/styles.js';
 import { getPersona } from '../lib/personas.js';
-import { ask, PROVIDERS } from './providers.mjs';
+import { ask, canBuild, PROVIDERS } from './providers.mjs';
 import { resolveBin, runCli } from './spawn.mjs';
 import { minutesMarkdown } from './minutes.mjs';
 
@@ -26,7 +26,8 @@ const EXTRA_LEADS = {
 // ---------------------------------------------------------------- prompts
 
 function context(m, seat) {
-  const L = [buildBriefing(m, seat, { stateless: true, workspace: m.workspace || null }), ''];
+  // a seat on an app that cannot build is briefed as read-only, whatever its Can build setting
+  const L = [buildBriefing(m, canBuild(seat.provider) ? seat : { ...seat, build: false }, { stateless: true, workspace: m.workspace || null }), ''];
   if (m.deadline) L.push(`⏱ Time box: ${m.deadline > Date.now() ? `${fmtDur(m.deadline - Date.now())} left of ${fmtDur(m.settings.timeBoxMin * 60000)}` : 'the deadline has passed: wrap up and ship what works'}.`, '');
   L.push('## The meeting so far');
   if (m.board) { L.push('Whiteboard (from the facilitator):', String(m.board).slice(0, 2000), ''); }
@@ -295,7 +296,7 @@ export class Engine {
   /** Import a Conclave 1 export (.conclave.json) or a Conclave 2 meeting file. */
   importMeeting(data) {
     if (!data || !Array.isArray(data.seats) || !Array.isArray(data.transcript)) throw Object.assign(new Error('This is not a Conclave meeting file'), { status: 400 });
-    const site2provider = { chatgpt: 'codex', claude: 'claude', gemini: 'gemini', demo: 'demo' };
+    const site2provider = { chatgpt: 'codex', claude: 'claude', gemini: 'gemini', antigravity: 'agy', demo: 'demo' };
     const map = {};
     const seats = data.seats.filter((s) => !s.removed).map((s) => {
       const id = uid('s'); map[s.id] = id;
@@ -412,7 +413,7 @@ export class Engine {
     if (budget.ep === undefined) budget.ep = this.ep(m); // the budget is shared by one chair message's whole exchange
     const ep = budget.ep;
     if (ep !== this.ep(m) || m.deleted) return null;
-    const build = !!(seat.build && m.workspace && reason !== 'rollcall');
+    const build = !!(seat.build && canBuild(seat.provider) && m.workspace && reason !== 'rollcall');
     const r = await this.call(m, seat, turnPrompt(m, seat, reason, ctx), { build, ep, purpose: reason === 'rollcall' ? 'rollcall' : 'turn' });
     if (!r.ok) {
       if (r.stopped) return null;

@@ -1,5 +1,6 @@
-// Stand-in for the claude, codex and gemini command-line apps, for tests. FAKE_KIND picks which.
-// Reads the prompt on stdin and answers in that app's output format (Gemini as JSON when asked for it).
+// Stand-in for the claude, codex, gemini and agy command-line apps, for tests. FAKE_KIND picks which.
+// Reads the prompt on stdin and answers in that app's output format (Gemini as JSON when asked for it;
+// agy reads one stream-json message and answers with stream-json events, as Antigravity CLI 1.5 does).
 //   HANGTEST in the chair's last line -> Gemini never answers (tests the time limit)
 //   FAILTEST in the chair's last line -> Codex exits 1 with a usage-limit error (tests error + Retry)
 //   AUTHTEST in the chair's last line -> each app fails the way it does when it is not signed in
@@ -20,7 +21,16 @@ if (process.env.FAKE_LEAN && (args.some((a) => NEW_FLAGS.includes(a)) || (kind =
 const chunks = [];
 process.stdin.on('data', (c) => chunks.push(c));
 process.stdin.on('end', async () => {
-  const prompt = Buffer.concat(chunks).toString('utf8');
+  let prompt = Buffer.concat(chunks).toString('utf8');
+  if (kind === 'agy') {
+    // agy rejects stream-json input that is not {"event":"user","message":{"role":"user","content":...}}
+    const msg = (() => { try { return JSON.parse(prompt.trim().split('\n')[0]); } catch { return null; } })();
+    const bad = !args.includes('--input-format') || !args.includes('stream-json') ? 'stream-json input expected'
+      : !msg ? 'failed to decode stream input' : msg.event !== 'user' ? 'stream input message is missing the "event" field'
+      : typeof msg.message?.content !== 'string' || !msg.message.content ? 'stream input "user" message has no content' : null;
+    if (bad) { process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'ERROR', response: '', error: bad } }) + '\n'); console.error(`error: ${bad}`); process.exit(1); }
+    prompt = msg.message.content;
+  }
   if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, args, cwd: process.cwd(), prompt }) + '\n');
   const name = (prompt.match(/- Your name: (.+)/) || [])[1] || kind;
   const turn = prompt.split('## Your turn now')[1] || prompt.slice(-600);
@@ -58,6 +68,11 @@ process.stdin.on('end', async () => {
     process.stderr.write('[codex] thinking...\n');
     if (i >= 0) fs.writeFileSync(args[i + 1], text);
     process.stdout.write('codex progress noise\n');
+  } else if (kind === 'agy') {
+    const conversation_id = 'x';
+    process.stdout.write(JSON.stringify({ event: 'init', conversation_id, init: { cwd: process.cwd(), tools: [], permission_mode: 'request-review' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'step_update', step_update: { conversation_id, step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: text.slice(0, 20) } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'result', result: { conversation_id, status: 'SUCCESS', response: text + '\n', num_turns: 1 } }) + '\n');
   } else if (json) process.stdout.write(JSON.stringify({ session_id: 'x', response: text, stats: {} }, null, 2));
   else process.stdout.write(`Loaded cached credentials.\n${text}\n`);
   process.exit(0);
