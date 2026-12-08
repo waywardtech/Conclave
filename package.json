@@ -1,8 +1,8 @@
 {
   "name": "conclave",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
-  "description": "Chair a meeting of AIs: Claude Code, Codex and Gemini CLI take their seats through their own command-line apps.",
+  "description": "Chair a meeting of AIs: Claude Code, Codex, Gemini CLI and Antigravity CLI take their seats through their own command-line apps.",
   "license": "MIT",
   "type": "module",
   "engines": { "node": ">=18" },

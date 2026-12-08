@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.0 (7 December 2026): Antigravity CLI seats
+
+- **New app: Antigravity CLI.** Google's Antigravity command-line app (`agy`) can take a seat,
+  signed in with your Google account. It appears on the home screen with the other apps, with
+  **Test**, and in every app picker. Checked live against Antigravity CLI 1.5.22 and 1.5.25.
+- **Talk seats only, by design.** An Antigravity seat answers in the room and reads the project
+  folder, but never builds: Antigravity's permission rules cannot limit file writes to one folder
+  (a deny rule always wins over an allow rule), and Conclave's rule is that build turns never touch
+  anything outside it. Its **Can build** option is unavailable, and a build turn for it runs
+  read-only. Every call denies file writes, shell commands, URL fetches and MCP tools for that
+  session only; with no project folder it cannot read files either. Like Gemini CLI, it can still
+  use its own web search.
+- **Minutes** label Antigravity seats, and minutes import maps them back to the app.
+- The documented check count is now 170 browser and engine checks (three new Antigravity checks).
+
 ## 2.1.1 (6 December 2026): point release
 
 - **Fix:** the folder picker no longer replaces a path you typed while its first listing was still

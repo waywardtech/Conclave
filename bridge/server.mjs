@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Conclave 2 bridge: a small local web server. It serves the meeting room at http://localhost:4317
-// and runs each AI seat through that AI's own command-line app (Claude Code, Codex, Gemini CLI).
+// and runs each AI seat through that AI's own command-line app (Claude Code, Codex, Gemini CLI, Antigravity CLI).
 // Nothing listens beyond this computer, and only pages from this server may drive it.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -132,7 +132,7 @@ async function api(req, res, url, ctx = { remote: false }) {
     return json(res, 200, {
       version: VERSION, remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), thumbs: thumbs(),
       logFile: ctx.remote ? null : path.join(config.logDir, 'conclave.log'),
-      providers: providerList().map(({ id, name, app, color, install }) => ({ id, name, app, color, install })), health, meetings: engine.list(), saveError: store.lastError || null,
+      providers: providerList().map(({ id, name, app, color, install, canBuild }) => ({ id, name, app, color, install, canBuild: canBuild !== false })), health, meetings: engine.list(), saveError: store.lastError || null,
     });
   }
   if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: ctx.remote ? { remote: true } : lanInfo() });

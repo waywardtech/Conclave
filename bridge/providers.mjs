@@ -5,7 +5,8 @@
 //   'none'  no project folder: the app runs in an empty work folder and gets no file tools
 //   'read'  the app runs in the project folder and may read it, never change it
 //   'write' a build turn: the app may create and edit files in the project folder (never run a shell)
-// Flags were checked against Claude Code 2.1, Codex CLI 0.174 and Gemini CLI 0.72.
+// Flags were checked against Claude Code 2.1, Codex CLI 0.174, Gemini CLI 0.72 and Antigravity CLI 1.5.
+// A provider with canBuild: false only ever gets 'none' or 'read', whatever the seat asks for.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,6 +122,36 @@ export const PROVIDERS = {
       return text ? { text } : { error: null };
     },
   },
+  agy: {
+    id: 'agy', name: 'Antigravity', app: 'Antigravity CLI', cmd: 'agy', color: '#7b61ff',
+    install: 'install Google\'s Antigravity CLI (the agy command)   then run: agy   (sign in with Google once)',
+    // Talk only. agy's deny rules win over its allow rules, so its file writes cannot be fenced to
+    // the project folder; until they can, an agy seat never builds. Headless agy auto-denies shell
+    // commands; the per-session settings below (never saved) also deny writes, URL fetches and MCP
+    // tools, and with no project folder, reading files.
+    canBuild: false,
+    // -p takes the prompt as an argument (command-line length limits), so the prompt goes in on
+    // stdin as one stream-json message instead; stream-json input requires stream-json output.
+    input: (prompt) => JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } }) + '\n',
+    args: ({ model, files }) => [
+      '--input-format', 'stream-json', '--output-format', 'stream-json',
+      '--settings', JSON.stringify({ permissions: { deny: ['write_file(*)', 'command(*)', 'read_url(*)', 'mcp(*)', ...(files === 'none' ? ['read_file(*)'] : [])] } }),
+      ...(model ? ['--model', model] : []),
+    ],
+    parse(res) {
+      // one JSON event per line; the last {"event":"result"} carries {status, response, error}
+      const lines = (res.stdout || '').split(/\r?\n/).filter((l) => l.trim().startsWith('{'));
+      for (const line of lines.reverse()) {
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (ev?.event !== 'result' || !ev.result) continue;
+        const r = ev.result;
+        if (r.status !== 'SUCCESS') return { error: String(r.error || 'Antigravity failed') };
+        if (typeof r.response === 'string' && r.response.trim()) return { text: r.response.trim() };
+        return { error: r.denied_actions?.length ? 'Antigravity stopped: it tried a tool a meeting seat may not use' : 'Antigravity returned no answer' };
+      }
+      return { error: null };
+    },
+  },
   demo: {
     id: 'demo', name: 'Demo', app: 'Built-in demo (no AI)', cmd: null, color: '#9a8cff',
     install: 'Nothing to install. Answers are canned, for trying out the room.',
@@ -131,6 +162,8 @@ const LEAN = {}; // providers whose installed version rejected an optional flag
 const UNKNOWN_FLAG = /unknown (option|argument)|unexpected argument|unrecognized (option|argument)/i;
 
 export const providerList = () => Object.values(PROVIDERS);
+/** Can seats on this app create and edit files in the project folder? */
+export const canBuild = (id) => PROVIDERS[id]?.canBuild !== false;
 
 function resolveFor(id, cfg = {}) {
   const p = PROVIDERS[id];
@@ -164,10 +197,11 @@ export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, con
   const pcfg = config.providers?.[provider] || {};
   const bin = resolveFor(provider, pcfg);
   if (!bin) return { ok: false, kind: 'missing', error: `${p.app} was not found on this computer. Install: ${p.install}` };
+  if (files === 'write' && p.canBuild === false) files = 'read';
   const outFile = p.usesOutFile ? tmpFile(provider) : null;
   fs.mkdirSync(cwd, { recursive: true });
   const argsFor = (lean) => [...p.args({ model: model || pcfg.model, outFile, lean, files }), ...(pcfg.extraArgs || [])];
-  const run = (lean) => runCli({ bin, args: argsFor(lean), input: prompt, cwd, timeoutMs, signal });
+  const run = (lean) => runCli({ bin, args: argsFor(lean), input: p.input ? p.input(prompt) : prompt, cwd, timeoutMs, signal });
   let lean = !!LEAN[provider];
   let res = await run(lean);
   if (res.code !== 0 && !lean && !res.cancelled && !res.timedOut && UNKNOWN_FLAG.test(res.stderr + res.stdout)) { LEAN[provider] = lean = true; res = await run(true); }

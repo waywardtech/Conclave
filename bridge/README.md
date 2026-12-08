@@ -10,6 +10,7 @@ returns an answer or a clear error, and it never hangs: every call has a time li
 | Claude | Claude Code (`claude`) | Claude Pro or Max |
 | ChatGPT | Codex (`codex`) | ChatGPT Plus or Pro |
 | Gemini | Gemini CLI (`gemini`) | Google sign-in (free tier works) |
+| Antigravity | Antigravity CLI (`agy`) | Google sign-in. Talk seats only: see below |
 
 You can seat the same app more than once, for example two Claude seats with different personas.
 
@@ -26,6 +27,8 @@ You can seat the same app more than once, for example two Claude seats with diff
    codex
    gemini
    ```
+   For an Antigravity seat, install Google's Antigravity CLI (it is not an npm package; it puts an
+   `agy` command on your PATH) and run `agy` once to sign in.
 4. Optional: install **Google Drive for desktop**. Conclave finds your `My Drive` folder and saves
    meetings to `My Drive\Conclave`, so Drive backs them up and syncs them. You can choose any other
    folder on the home screen.
@@ -101,6 +104,9 @@ start it as a git repository.
   - Claude Code accepts edits only and can't run shell commands.
   - Codex works in its workspace-write sandbox.
   - Gemini CLI auto-accepts edits.
+  - Antigravity CLI never builds: it cannot limit its writes to one folder, so its **Can build**
+    option is unavailable and its turns are read-only. Every call also denies its shell commands,
+    URL fetches and MCP tools. It can still use its own web search.
   - Nothing outside the folder is touched.
 - **Materials:** **Add files from this PC…** copies files into `<project>/materials` so every seat can open them.
 - **Checkpoints:** if the folder is a git repository, Conclave commits a checkpoint after every build turn, so any change can be undone.

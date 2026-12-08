@@ -37,6 +37,8 @@ function toast(text, err = false) {
 const provColor = (id) => STATE?.providers.find((p) => p.id === id)?.color || '#888';
 const provName = (id) => { const p = STATE?.providers.find((x) => x.id === id); return p ? (p.id === 'codex' ? 'ChatGPT · Codex' : p.app) : id; };
 const provShort = (p) => (p.id === 'codex' ? 'ChatGPT (Codex)' : p.name);
+const provBuilds = (id) => STATE?.providers.find((p) => p.id === id)?.canBuild !== false;
+const NO_BUILD_TIP = 'This app takes part in talk only: it can read the project folder but cannot be limited to it for edits, so it never builds';
 function avatar(seat) {
   const pr = seat?.personaId ? getPersona(seat.personaId) : null;
   const img = pr && STATE?.thumbs?.includes(pr.id) ? `background-image:url('/personas/${pr.id}.jpg'),none;` : '';
@@ -278,7 +280,7 @@ async function renderHome() {
             <div class="hd">
               <select data-k="provider" aria-label="App">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(provShort(p))}${h && h[p.id] && !h[p.id].ok ? ' ⚠' : ''}</option>`).join('')}</select>
               <input data-k="name" value="${esc(s.name)}" placeholder="Name (default: ${esc(s.personaId ? getPersona(s.personaId)?.name : s._ph || 'AI')})" aria-label="Seat name">
-              <label class="check" title="Create and edit files in the project folder"><input type="checkbox" data-k="build" ${s.build ? 'checked' : ''}>Can build</label>
+              <label class="check" title="${provBuilds(s.provider) ? 'Create and edit files in the project folder' : NO_BUILD_TIP}"><input type="checkbox" data-k="build" ${s.build && provBuilds(s.provider) ? 'checked' : ''} ${provBuilds(s.provider) ? '' : 'disabled'}>Can build</label>
               <label class="check" title="The facilitator keeps the whiteboard and summarises long replies"><input type="checkbox" data-k="facilitator" ${s.facilitator ? 'checked' : ''}>Facilitator</label>
               <button class="small" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move this seat up" title="Speaks earlier around the table">↑</button>
               <button class="small danger" data-del="${i}" aria-label="Remove this seat">✕</button>
@@ -620,14 +622,14 @@ function renderSeats() {
     el.innerHTML = seats.map((s) => {
       const err = lastErr(s);
       return `<div class="seat st-${s.status} ${s.muted ? 'muted' : ''} ${s.benched ? 'benched' : ''}" data-seat="${s.id}">
-      <div class="hd">${avatar(s)}<div class="grow"><div class="nm">${esc(s.name)}${s.facilitator ? ' <span class="pill">facilitator</span>' : ''}${s.build && M.workspace ? ' <span class="pill build" title="Creates and edits files in the project folder">builds</span>' : ''}</div><div class="rl" title="${esc(s.role)}">${esc(s.role)}</div></div></div>
+      <div class="hd">${avatar(s)}<div class="grow"><div class="nm">${esc(s.name)}${s.facilitator ? ' <span class="pill">facilitator</span>' : ''}${s.build && provBuilds(s.provider) && M.workspace ? ' <span class="pill build" title="Creates and edits files in the project folder">builds</span>' : ''}</div><div class="rl" title="${esc(s.role)}">${esc(s.role)}</div></div></div>
       <div class="provline"><span class="prov"><i style="background:${provColor(s.provider)}"></i>${esc(provName(s.provider))}${s.model ? ' · ' + esc(s.model) : ''}</span></div>
       ${seatStatus(s)}
       <div class="acts">
         ${s.status === 'thinking' ? `<button class="small" data-cancel="${s.id}">Cancel</button>` : `${err ? `<button class="small primary" data-retry="${err.id}">Retry</button>` : ''}<button class="small" data-floor="${s.id}">Give floor</button><button class="small" data-assign="${s.id}" title="Give this seat a piece of work to deliver in full">Assign…</button>`}
         ${s.benched && s.status !== 'thinking' ? `<button class="small" data-unbench="${s.id}" title="Include it in rounds and votes again">Bring back</button>` : ''}
         <button class="small" data-mute="${s.id}">${s.muted ? 'Unmute' : 'Mute'}</button>
-        ${M.workspace ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Stop building' : 'Let it build'}</button>` : ''}
+        ${M.workspace && provBuilds(s.provider) ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Stop building' : 'Let it build'}</button>` : ''}
         ${s.status === 'error' || s.benched ? `<select class="small" data-swap="${s.id}" title="Switch this seat to another app" aria-label="Switch app">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
       </div></div>`;
     }).join('') + `<div class="addseats"><button class="small" data-addseat="1">+ Add a seat</button></div>`;
@@ -887,7 +889,7 @@ async function openAddSeat() {
   $('#seatBuildRow').classList.toggle('hidden', !M.workspace);
   f.build.checked = !!getStyle(M.styleId).build;
   if (await sheet(dlg) !== 'ok') return;
-  await post(`meetings/${M.id}/add-seat`, { provider: f.provider.value, name: f.name.value.trim(), role: f.role.value.trim(), personaId: f.personaId.value || null, specialization: f.specialization.value.trim(), instructions: f.instructions.value.trim(), build: !!M.workspace && f.build.checked });
+  await post(`meetings/${M.id}/add-seat`, { provider: f.provider.value, name: f.name.value.trim(), role: f.role.value.trim(), personaId: f.personaId.value || null, specialization: f.specialization.value.trim(), instructions: f.instructions.value.trim(), build: !!M.workspace && f.build.checked && provBuilds(f.provider.value) });
 }
 
 async function openSettings() {

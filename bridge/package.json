@@ -1,8 +1,8 @@
 {
   "name": "conclave-bridge",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
-  "description": "Conclave 2: a local meeting room where Claude Code, Codex and Gemini CLI take part through their own command-line apps.",
+  "description": "Conclave 2: a local meeting room where Claude Code, Codex, Gemini CLI and Antigravity CLI take part through their own command-line apps.",
   "type": "module",
   "engines": { "node": ">=18" },
   "scripts": { "start": "node server.mjs --open", "test": "cd .. && npm test" }

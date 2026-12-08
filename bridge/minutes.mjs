@@ -3,7 +3,7 @@
 import { getStyle } from '../lib/styles.js';
 import { resultText } from '../lib/protocol.js';
 
-const APP_LABEL = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', demo: 'Demo' };
+const APP_LABEL = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', agy: 'Antigravity', demo: 'Demo' };
 const oneLine = (s = '') => String(s).replace(/\s*\n\s*/g, ' ').trim();
 
 export function minutesMarkdown(m) {

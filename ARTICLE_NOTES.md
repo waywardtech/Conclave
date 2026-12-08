@@ -13,11 +13,12 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | Conclave 1, a Chrome extension driving chat websites, final release v1.12.2 | Tag `v1.12.2`, branch `conclave-1` |
 | Conclave 2 (the command-line bridge): 23 November 2026 | Tag `v2.0.0`, [release notes](docs/releases/2.0.0.md) |
 | Conclave 2.1 (quality pass against the real apps): 6 December 2026; point release 2.1.1 the same day | [Release notes](docs/releases/2.1.0.md), [2.1.1](docs/releases/2.1.1.md) |
+| Conclave 2.2 (Antigravity CLI seats, talk-only): 7 December 2026 | [Release notes](docs/releases/2.2.0.md) |
 | 33 meeting formats in five groups (8 build, 12 councils, 7 debate, 5 discussion, 1 blank); 12 fast starts | `lib/styles.js`, `lib/styles-more.js` |
-| AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, plus a built-in demo seat | `bridge/providers.mjs` |
+| AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, Antigravity CLI (talk seats only), plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |
 | Claude Code overhead per call: about 32,400 tokens with the default tool set; about 3,000 in Conclave's talk-turn configuration | Measured live, 6 December 2026, [TESTING.md](TESTING.md) |
-| 167 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
+| 170 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
 | Inspired by Frenemy, by Zakariya Syed of Noble Hacks Academy, and its video "Stop Copy-Pasting Between AIs. Let Them Talk" | [THIRD-PARTY-NOTICES](bridge/THIRD-PARTY-NOTICES.md), README credits |
 | Open source, MIT License | [LICENSE](LICENSE) |
 

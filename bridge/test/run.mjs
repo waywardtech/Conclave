@@ -17,7 +17,7 @@ const LOG = path.join(tmp, 'calls.jsonl');
 
 // ---- fake apps
 const bins = {};
-for (const kind of ['claude', 'codex', 'gemini']) {
+for (const kind of ['claude', 'codex', 'gemini', 'agy']) {
   const f = path.join(tmp, `fake-${kind}`);
   fs.writeFileSync(f, `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${path.join(here, 'fake-ai.mjs')}" "$@"\n`);
   fs.chmodSync(f, 0o755);
@@ -29,19 +29,26 @@ const dataDir = path.join(tmp, 'My Drive', 'Conclave');
 
 // ---- unit: providers through the real spawn path
 process.env.FAKE_LOG = LOG;
-const { ask, checkProviders } = await import('../providers.mjs');
+const { ask, checkProviders, canBuild } = await import('../providers.mjs');
 const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
 const health = await checkProviders(cfg);
-check('health check finds all three apps', ['claude', 'codex', 'gemini'].every((k) => health[k].ok), JSON.stringify(Object.fromEntries(Object.entries(health).map(([k, v]) => [k, v.ok]))));
+check('health check finds all four apps', ['claude', 'codex', 'gemini', 'agy'].every((k) => health[k].ok), JSON.stringify(Object.fromEntries(Object.entries(health).map(([k, v]) => [k, v.ok]))));
 const bad = await checkProviders({ providers: { claude: { bin: path.join(tmp, 'nope') } } });
 check('a missing app is reported with install steps', !bad.claude.ok && /npm install -g @anthropic-ai\/claude-code/.test(bad.claude.error));
 const multi = 'Line one\n- Your name: Tester\nLine "three" with quotes & symbols %PATH% ^\n## Your turn now\nGo.';
-for (const k of ['claude', 'codex', 'gemini']) {
+for (const k of ['claude', 'codex', 'gemini', 'agy']) {
   const r = await ask({ provider: k, prompt: multi, cwd: path.join(tmp, 'work', k), timeoutMs: 15000, config: cfg });
   check(`${k}: answer comes back clean`, r.ok && /Tester/.test(r.text) && !/Loaded cached|progress noise|"result"/.test(r.text), (r.text || r.error || '').slice(0, 70));
 }
 const calls = fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-check('multi-line prompt arrives intact on stdin', calls.filter((c) => c.prompt === multi).length === 3);
+check('multi-line prompt arrives intact on stdin', calls.filter((c) => c.prompt === multi).length === 4);
+// Antigravity CLI: talk only. Every call denies writes, shell, URL fetches and MCP tools, even when a build turn is asked for.
+const agyDenies = (c) => { const i = c.args.indexOf('--settings'); try { return JSON.parse(c.args[i + 1]).permissions.deny; } catch { return []; } };
+check('agy runs with writes, shell, web fetches and MCP denied', calls.some((c) => c.kind === 'agy' && ['write_file(*)', 'command(*)', 'read_url(*)', 'mcp(*)'].every((d) => agyDenies(c).includes(d))));
+check('agy with no project folder cannot read files either', calls.some((c) => c.kind === 'agy' && agyDenies(c).includes('read_file(*)')));
+const agyBuild = await ask({ provider: 'agy', prompt: '- Your name: Bob\n## Your turn now\nBUILDTEST', cwd: path.join(tmp, 'work', 'agy-build'), timeoutMs: 15000, config: cfg, files: 'write' });
+const agyBuildCall = fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.kind === 'agy').at(-1);
+check('agy never builds: a build turn still denies writes', !canBuild('agy') && canBuild('claude') && agyBuild.ok && agyDenies(agyBuildCall).includes('write_file(*)') && !agyDenies(agyBuildCall).includes('read_file(*)'));
 check('claude runs with editing and shell tools disabled', calls.some((c) => c.kind === 'claude' && c.args.includes('--disallowedTools') && c.args.includes('Bash')));
 check('codex runs read-only', calls.some((c) => c.kind === 'codex' && c.args.join(' ').includes('--sandbox read-only')));
 check('apps run in an empty work folder, not your files', calls.every((c) => c.cwd.includes(path.join(tmp, 'work'))));
@@ -85,7 +92,7 @@ try {
   await page.goto(BASE);
   await page.waitForSelector('#convene');
   for (let i = 0; i < 40 && !(await page.$('.health .hl .ok-text')); i++) { await sleep(250); if (i === 12) await page.click('#recheck'); }
-  check('home shows the three apps as found', (await page.$$('.health .hl .ok-text')).length === 3);
+  check('home shows the four apps as found', (await page.$$('.health .hl .ok-text')).length === 4);
   await page.click('[data-tpl="final-draft"]');
   const seats = await page.$$eval('.seat-edit select[data-k="provider"]', (els) => els.map((e) => e.value));
   check('template seats are spread across the apps', new Set(seats).size === 3 && seats.length === 4, seats.join(','));

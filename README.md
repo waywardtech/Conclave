@@ -16,7 +16,7 @@ on your own computer, through the subscriptions you already pay for.</p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-<img src="https://img.shields.io/badge/version-2.1.1-6e5ce6" alt="Version 2.1.1">
+<img src="https://img.shields.io/badge/version-2.2.0-6e5ce6" alt="Version 2.2.0">
 <img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
 </p>
@@ -55,8 +55,8 @@ There are 33 formats in all, and 12 one-click fast starts.
 
 Conclave is a small program that runs on your PC and serves the meeting room to your browser, your
 iPad or your iPhone. It does not scrape chat websites and it needs no API keys. Each AI joins
-through its maker's own command-line app (**Claude Code**, **Codex** with your ChatGPT plan, and
-**Gemini CLI**), signed in with your own account. Every turn is a single call: Conclave hands the app
+through its maker's own command-line app (**Claude Code**, **Codex** with your ChatGPT plan,
+**Gemini CLI**, and Google's **Antigravity CLI**), signed in with your own account. Every turn is a single call: Conclave hands the app
 the meeting's briefing, the conversation so far and what is being asked now, and gets back one
 answer or one clear error. Nothing waits on a browser tab, so nothing stalls. The full design, and
 the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
@@ -94,12 +94,15 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
    ```
    npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
    ```
-   Then run `claude`, `codex` and `gemini` one at a time and follow each sign-in.
+   Then run `claude`, `codex` and `gemini` one at a time and follow each sign-in. For an
+   **Antigravity** seat, install Google's Antigravity CLI (the `agy` command) and run `agy` once to
+   sign in. Antigravity seats talk and read the project folder but do not build (see the
+   [Guide](bridge/README.md)).
 3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it,
    and double-click **`Conclave.cmd`**. The room opens at http://localhost:4317.
 4. On the home screen, press **Test** next to each app to confirm it is signed in.
 
-You do not need all three apps: Conclave seats whichever ones it finds, and a built-in **Demo** seat
+You do not need every app: Conclave seats whichever ones it finds, and a built-in **Demo** seat
 lets you try the room with no AI at all. The [Guide](bridge/README.md) covers every control, the
 formats, build seats, the lobby, iPad and iPhone pairing, and the settings file.
 
@@ -114,13 +117,14 @@ documents are excerpted when seats can open the full file themselves. Details ar
 
 ## Where it stands
 
-Conclave 2.1.1 is a working release with an honest test record.
+Conclave 2.2.0 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (167 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (170 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
+| Antigravity CLI | Talk seats only. Flags and headless permissions checked against versions 1.5.22 and 1.5.25 with signed-in live calls on Windows on 7 December 2026 (answers, reading the project folder, writes and shell refused); a full meeting through the room is not yet recorded |
 | iPad and iPhone | Layouts, touch targets and pairing tested in emulation (iPhone 15 Pro, iPad Pro 11); a physical-device session is not yet recorded |
 | Windows | The launcher and Windows process handling are written for Windows; automated tests run on Linux |
 
