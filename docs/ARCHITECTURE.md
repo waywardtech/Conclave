@@ -48,8 +48,12 @@ flowchart LR
    message and decides who answers: anyone @mentioned, otherwise the floor rule (around the table,
    open floor, or recognized only). Seats that are sitting out after repeated failures are skipped.
 2. **The prompt is built.** Every turn is *stateless*: the prompt carries the full briefing (format,
-   rules, seat, persona, roster, tags, materials), the time box, the whiteboard, the transcript so
-   far (the most recent 16,000 characters), and what is asked now. No chat session can go stale,
+   rules, seat, persona, roster, tags, materials), the time box, the flipchart page on top with a
+   short summary of the other pages, the transcript so far (the most recent 16,000 characters), and
+   what is asked now. The facilitator's prompt also carries the open actions and working list by
+   number with owners, open asks for the chair, and up to 80 lines of the project folder's files
+   with who changed each one last. A seat that has just moved to another app carries a handoff note;
+   a seat whose role changed is told so, without rebriefing anything else. No chat session can go stale,
    and resuming a meeting a week later is just another turn.
 3. **The app is run.** `providers.mjs` chooses the flags for the turn's file access (none, read, or
    write for build turns) and `spawn.mjs` runs the app in the project folder, or in an empty work
@@ -60,11 +64,23 @@ flowchart LR
    events and the last `result` event carries the answer; Codex writes its final message to a file. Failures are cleaned of progress noise and explained ("not signed in: run
    `codex` once").
 5. **Tags are applied.** The reply's inline tags update the meeting: `[[PROPOSE]]`, `[[ACTION]]`,
-   `[[MOTION]]`, `[[HAND]]`, `[[PASS]]`, `[[VOTE]]`, `[[BOARD]]`, `[[ASSET]]`, and the facilitator's
-   `[[STATUS]]`, `[[PROGRESS]]` and `[[NEXT]]` (at most one agenda step per reply).
+   `[[MOTION]]`, `[[HAND]]`, `[[PASS]]`, `[[VOTE]]`, `[[BOARD]]`, `[[ASSET]]`, every seat's work
+   line `[[DID]]`, `[[DOING]]`, `[[NEXTUP]]` and `[[ASK]]` for the chair, and the facilitator's
+   `[[STATUS]]`, `[[PROGRESS]]`, `[[NEXT]]` (at most one agenda step per reply), `[[PAGE]]` (a
+   `[[PAGE]]` is applied before a `[[BOARD]]` in the same reply), `[[DONE]]`, `[[MERGE]]` and `[[FILE]]`.
+   A reply adds at most one working-list item, a near-verbatim repeat of an open item backs it
+   instead, and at 25 open items only the facilitator adds more. An action for a seat that cannot
+   take work (Demo beside real AI seats, sitting out, muted or dismissed) gets no owner, with a note.
+   A mention or owner goes to the longest seat name that matches (`@Briar Patch` is not `@Briar`).
 6. **Cross-talk follows.** If the reply @mentions another seat, that seat answers, up to the
    meeting's cross-talk cap for the whole exchange. A reply that repeats the seat's previous reply
    word for word stops the exchange.
+   After a message to the room, further rounds run without the chair up to the meeting's
+   **Rounds before checking in**. The engine stops early and posts why when a seat asks the chair
+   (`[[ASK]]`), when a whole round passes, when nobody can answer, or when the room has spent twice the usual
+   number of replies on one agenda item (four rounds' worth, at least 12; past the usual number the
+   facilitator is first asked to close the item); with a recognised-only floor,
+   only the facilitator takes those rounds.
 7. **Build turns are checkpointed.** In a git project folder the engine commits the turn
    (`--no-verify`, signing off) and attaches the changed files to the message; **Undo** runs
    `git revert` for that commit.

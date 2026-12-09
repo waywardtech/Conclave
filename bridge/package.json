@@ -1,6 +1,6 @@
 {
   "name": "conclave-bridge",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Conclave 2: a local meeting room where Claude Code, Codex, Gemini CLI and Antigravity CLI take part through their own command-line apps.",
   "type": "module",

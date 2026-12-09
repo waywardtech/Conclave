@@ -17,11 +17,17 @@ export function minutesMarkdown(m) {
   L.push(`- ${m.chair.name}: ${m.chair.title} (chair)`);
   for (const s of m.seats) {
     const label = APP_LABEL[s.provider] ? ` (${APP_LABEL[s.provider]})` : '';
-    L.push(`- ${s.name}: ${oneLine(s.role)}${s.specialization ? `, ${oneLine(s.specialization)}` : ''}${label}${s.facilitator ? ' · facilitator' : ''}`);
+    L.push(`- ${s.name}: ${oneLine(s.role)}${s.specialization ? `, ${oneLine(s.specialization)}` : ''}${label}${s.facilitator ? ' · facilitator' : ''}${s.removed ? ' · dismissed' : ''}`);
   }
   L.push('');
   if (m.agenda.length) { L.push('## Agenda'); m.agenda.forEach((a, i) => L.push(`${i + 1}. ${a.done ? `~~${oneLine(a.text)}~~ ✓` : oneLine(a.text)}`)); L.push(''); }
+  // the page on top stays under "Whiteboard", which older importers read back
   if (m.board) L.push('## Whiteboard', '', m.board, '');
+  const pages = (m.pages || []).map((p, i) => ({ p, n: i + 1 })).filter(({ p }) => (p.text || '').trim());
+  if (pages.length > 1 || (pages.length === 1 && pages[0].p.id !== m.page)) {
+    L.push('## Flipchart', '');
+    pages.forEach(({ p, n }) => L.push(`### ${n}. ${oneLine(p.title)}${p.id === m.page ? ' (on top)' : ''}`, '', p.text, ''));
+  }
   const closed = m.votes.filter((v) => v.result);
   if (closed.length) { L.push('## Decisions & votes'); closed.forEach((v) => L.push(`- ${oneLine(v.text || resultText(v))}`)); L.push(''); }
   if (m.motions.length) { L.push('## Motions'); m.motions.forEach((o) => L.push(`- ${oneLine(o.text)} (${name(o.by)}, ${o.status})`)); L.push(''); }

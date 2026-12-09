@@ -118,6 +118,7 @@ try {
   check('iPhone: formats scroll sideways as cards', carousel === 'auto');
   await phone.click('[data-style="hack-game"]');
   await phone.fill('#chairName', 'Dan');
+  await phone.fill('#autoRounds', '1'); // these checks count one round of replies
   await phone.click('#convene');
   await phone.waitForURL(/#\/m\//);
   await phone.waitForFunction(() => /4 of 4 present/.test(document.querySelector('#feed')?.innerText || ''), null, { timeout: 40000 });

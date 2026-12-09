@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
-import { Engine } from './engine.mjs';
+import { Engine, projectFiles } from './engine.mjs';
 import { checkProviders, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
 import { STYLES } from '../lib/styles.js';
@@ -217,6 +217,12 @@ async function api(req, res, url, ctx = { remote: false }) {
     case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
     case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
     case 'seat': engine.patchSeat(id, b.seatId, b); return json(res, 200, { ok: true });
+    case 'switch-app': background(engine.switchApp(id, b.seatId, b.provider, b.model)); return json(res, 200, { ok: true });
+    case 'dismiss': engine.dismiss(id, b.seatId); return json(res, 200, { ok: true });
+    case 'readmit': engine.readmit(id, b.seatId); return json(res, 200, { ok: true });
+    case 'role': engine.changeRole(id, b.seatId, b); return json(res, 200, { ok: true });
+    case 'keep-going': background(engine.keepGoing(id)); return json(res, 200, { ok: true });
+    case 'files': return json(res, 200, { workspace: engine.get(id).workspace || null, files: projectFiles(engine.get(id)) });
     case 'add-seat': { const s = engine.addSeat(id, b); return json(res, 200, { ok: true, seatId: s.id }); }
     case 'minutes': {
       if (method === 'POST') return json(res, 200, { file: engine.saveMinutes(id) });
