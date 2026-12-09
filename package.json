@@ -1,6 +1,6 @@
 {
   "name": "conclave",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Chair a meeting of AIs: Claude Code, Codex, Gemini CLI and Antigravity CLI take their seats through their own command-line apps.",
   "license": "MIT",
@@ -8,6 +8,6 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node bridge/server.mjs --open",
-    "test": "node bridge/test/unit-digest.mjs && node bridge/test/unit-minutes.mjs && node bridge/test/run.mjs && node bridge/test/build.mjs && node bridge/test/ios.mjs && node bridge/test/qa.mjs"
+    "test": "node bridge/test/unit-digest.mjs && node bridge/test/unit-minutes.mjs && node bridge/test/unit-room.mjs && node bridge/test/run.mjs && node bridge/test/build.mjs && node bridge/test/ios.mjs && node bridge/test/qa.mjs"
   }
 }

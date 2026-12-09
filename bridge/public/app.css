@@ -419,3 +419,48 @@ details.files li { padding: 2px 0; overflow-wrap: anywhere; }
   .tabbar .badge { position: absolute; top: 4px; left: calc(50% + 16px); background: var(--err); color: #fff; border-radius: 9px; font-size: 0.6875rem; min-width: 18px; line-height: 18px; padding: 0 5px; }
   .statusbar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-top: 4px; padding-bottom: 4px; }
 }
+
+/* ---- 2.3: sigils, work lines, app switching, the "needs you" banner, flipchart pages, files */
+.ava.has-sigil { background: none !important; position: relative; }
+.ava.has-sigil .sigil { width: 100%; height: 100%; display: block; }
+.ava.has-sigil::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--prov, #888); border: 2px solid var(--panel2); }
+.ava .badge-sigil { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; }
+.ava.thumb { position: relative; }
+.seat .provline select.appsel { width: auto; max-width: 100%; font-size: 0.8125rem; padding: 2px 6px; min-height: 30px; margin-top: 6px; }
+.seat .stance { font-size: 0.75rem; color: var(--warn); }
+.work { list-style: none; margin: 6px 0 0; padding: 0; font-size: 0.8125rem; }
+.work li { display: flex; gap: 6px; line-height: 1.35; padding: 1px 0; }
+.work li i { font-style: normal; flex: none; width: 1.1em; text-align: center; }
+.work li span { min-width: 0; overflow-wrap: anywhere; }
+.work .did { color: var(--ok); }
+.work .doing { color: var(--text); font-weight: 600; }
+.work .next { color: var(--muted); }
+.seat .acts button.danger { margin-left: auto; }
+.dismissed { font-size: 0.8125rem; color: var(--muted); padding: 6px 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.needs { margin: 0 12px 8px; padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); font-size: 0.875rem; }
+.needs .need { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 3px 0; }
+.needs .need .grow { min-width: 12em; }
+.needs b.why { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
+.statusbar .appwarn { color: var(--warn); cursor: pointer; background: none; border: 0; padding: 0; font: inherit; min-height: 0; text-decoration: underline dotted; }
+.statusbar .needwarn { color: var(--warn); font-weight: 600; }
+.flip-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.flip-head select { flex: 1; min-width: 0; }
+.flip-sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.75rem; color: var(--muted); margin-bottom: 6px; }
+.flip-sub .top { color: var(--ok); font-weight: 600; }
+.flip-title { font-weight: 600; margin-bottom: 6px; }
+.workload { padding: 10px 0; border-bottom: .5px solid var(--line); }
+.workload .hd { display: flex; gap: 8px; align-items: center; }
+.workload small { display: block; color: var(--muted); }
+.workload ul.mine { margin: 6px 0 0 1.2em; padding: 0; font-size: 0.8125rem; }
+.files-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.files-table td { padding: 6px 4px; border-bottom: .5px solid var(--line); vertical-align: top; }
+.files-table td.p { word-break: break-all; }
+.files-table .st { white-space: nowrap; }
+.fstate { font-size: 0.6875rem; padding: 1px 6px; border-radius: 999px; background: var(--fill); }
+.fstate.final { color: var(--ok); } .fstate.blocked { color: var(--err); } .fstate.review, .fstate.in-review { color: var(--warn); }
+.persona-note { font-size: 0.75rem; color: var(--muted); margin: 4px 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (pointer: coarse) {
+  .seat .provline select.appsel { min-height: var(--tap); font-size: 16px; }
+  .statusbar .appwarn { min-height: var(--tap); }
+}

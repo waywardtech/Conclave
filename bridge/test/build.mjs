@@ -90,6 +90,7 @@ try {
   await page.click('#fsOk');
   check('local files are listed as materials', (await page.$$eval('#docList .doc-item', (els) => els.length)) === 2);
   await page.fill('#chairName', 'Dan');
+  await page.fill('#autoRounds', '1'); // these checks count one round of replies
   await page.click('#convene');
   await page.waitForURL(/#\/m\//);
   const id = page.url().split('/m/')[1];
@@ -172,6 +173,7 @@ try {
   check('blank starts empty with one seat', (await page.inputValue('#title')) === '' && (await page.$$('.seat-edit')).length === 1 && (await page.inputValue('#agenda')) === '');
   await page.fill('#title', 'Blank room test');
   await page.fill('#extraRules', 'Every turn ends with one recommendation.');
+  await page.fill('#autoRounds', '1'); // these checks count one round of replies
   await page.click('#convene');
   await page.waitForURL(/#\/m\//);
   const bid = page.url().split('/m/')[1];

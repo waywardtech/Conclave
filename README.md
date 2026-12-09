@@ -16,7 +16,7 @@ on your own computer, through the subscriptions you already pay for.</p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-<img src="https://img.shields.io/badge/version-2.2.0-6e5ce6" alt="Version 2.2.0">
+<img src="https://img.shields.io/badge/version-2.3.0-6e5ce6" alt="Version 2.3.0">
 <img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
 </p>
@@ -35,8 +35,17 @@ and act as a human switchboard between machines that never hear each other.
 Conclave removes the switchboard. You take the chair; the AIs take the seats. Each seat has a name, a
 role, a persona and a brief. When you speak, the room answers in the order the meeting's rules say
 it should. A Story Editor disagrees with a Market Reader. A Systems Programmer answers the Game
-Designer's question before you have finished reading it. A facilitator keeps the whiteboard, and
-anyone can move a motion that the table then votes on, openly or by secret ballot.
+Designer's question before you have finished reading it. A facilitator runs the room for you: it
+keeps a flipchart with a page per subject, chases the action list, and knows which files exist, who
+changed them and what state they are in. Anyone can move a motion that the table then votes on,
+openly or by secret ballot.
+
+The room is built to keep working while you watch over its shoulder. Each seat shows what it just
+did, what it is doing and what it will do next. After you speak, the room works for as many rounds
+as you choose, and stops sooner when a seat needs a decision only you can make, saying exactly what
+and why. You can move any seat to another AI app mid-meeting (it carries a handoff note across),
+change roles or swap sides, mute a seat or dismiss it from the room, and pick from 30 stock personas,
+each with its own sigil, from Socrates and Elizabeth I to Sherlock Holmes and the Devil's Advocate.
 
 The formats are borrowed from the rooms people already know how to run:
 
@@ -117,11 +126,11 @@ documents are excerpted when seats can open the full file themselves. Details ar
 
 ## Where it stands
 
-Conclave 2.2.0 is a working release with an honest test record.
+Conclave 2.3.0 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (170 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (264 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
 | Antigravity CLI | Talk seats only. Flags and headless permissions checked against versions 1.5.22 and 1.5.25 with signed-in live calls on Windows on 7 December 2026 (answers, reading the project folder, writes and shell refused); a full meeting through the room is not yet recorded |

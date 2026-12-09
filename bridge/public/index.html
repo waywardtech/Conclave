@@ -76,6 +76,7 @@ No</textarea></label>
       <label>Specialization<input name="specialization"></label>
       <label>Instructions<input name="instructions" placeholder="Anything this seat should know or do"></label>
       <label class="check" id="seatBuildRow"><input type="checkbox" name="build">Can build: create and edit files in the project folder</label>
+      <p class="persona-note">Apps marked "not connected" need installing or signing in first. Personas named after real or fictional people are character sketches, not those people.</p>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Add seat</button></menu>
     </form>
   </dialog>
@@ -92,8 +93,22 @@ No</textarea></label>
         <label>Time box (hours, 0 = none)<input name="timeBox" type="number" min="0" max="336" step="0.5"></label>
         <label>Votes carry with<select name="voteThreshold"><option value="0">Most votes</option><option value="0.5">More than half</option><option value="0.667">Two-thirds</option></select></label>
       </div>
+      <label>Rounds before checking in with you (1 to 20)<input name="autoRounds" type="number" min="1" max="20"></label>
+      <p class="muted" style="font-size:13px;margin:0">After you speak to the room, it keeps working for this many rounds, then pauses and tells you why. It pauses sooner when a seat needs your decision or everyone passes.</p>
       <label>Extra rules (one per line)<textarea name="extraRules" rows="3"></textarea></label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></menu>
+    </form>
+  </dialog>
+  <dialog id="roleDlg">
+    <form method="dialog" class="dlg">
+      <h3 id="roleTitle">Role</h3>
+      <p class="muted" style="font-size:13px;margin:0">The seat keeps its AI app and its memory of the meeting; only its part changes, and the room gets a notice. Use this to have someone step in as facilitator, take the other side of an argument, or swap places with another seat.</p>
+      <label>Role<input name="role" list="roleRoles" placeholder="Participant"></label>
+      <datalist id="roleRoles"></datalist>
+      <label>Stance (optional)<input name="stance" placeholder="e.g. Argue against the proposal, whatever you think of it"></label>
+      <label class="check"><input type="checkbox" name="facilitator">Facilitator: runs the room, the flipchart, the lists and the files</label>
+      <label>Or swap roles with<select name="swapWith"></select></label>
+      <menu><button value="restore" id="roleRestore" class="hidden" formnovalidate>Back to usual role</button><span class="grow"></span><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Apply</button></menu>
     </form>
   </dialog>
   <dialog id="minDlg">

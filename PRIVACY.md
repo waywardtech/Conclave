@@ -10,7 +10,9 @@ request) is sent by **that seat's own app** (Claude Code, Codex, Gemini CLI or A
 **its maker** (Anthropic, OpenAI, or Google for both Gemini CLI and Antigravity CLI), signed in with
 your account, under that service's terms and privacy policy. This is the only way meeting content
 leaves your computer. In a meeting with several apps, every one of their makers receives the
-meeting's conversation. Choose the seats with that in mind. Gemini CLI and Antigravity CLI can also
+meeting's conversation. Choose the seats with that in mind. When you move a seat to another app, its
+handoff note (written by the old app, or built from the meeting record) goes to the new app's maker
+too. Gemini CLI and Antigravity CLI can also
 run their own web searches, which go to Google.
 
 When a project folder is set, seats can read the files in it, and what they read becomes part of

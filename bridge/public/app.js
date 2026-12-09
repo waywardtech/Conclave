@@ -3,7 +3,9 @@
 // field you are typing in is never swept away by a seat finishing its turn.
 import { renderMarkdown, escapeHtml as esc } from '/lib/markdown.js';
 import { STYLES, TEMPLATES, FLOOR_MODES, CATEGORIES, getStyle } from '/lib/styles.js';
-import { readyPersonas, getPersona } from '/lib/personas.js';
+import { readyPersonas, getPersona, PERSONA_DISCLAIMER, PERSONA_KINDS } from '/lib/personas.js';
+import { sigilSvg } from '/lib/sigils.js';
+import { cannotWork as cannotWorkIn, LIST_CAP } from '/lib/protocol.js';
 import { voiceProvider, stripMarkdown, defaultVoiceFor } from '/lib/voice/index.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -39,10 +41,32 @@ const provName = (id) => { const p = STATE?.providers.find((x) => x.id === id); 
 const provShort = (p) => (p.id === 'codex' ? 'ChatGPT (Codex)' : p.name);
 const provBuilds = (id) => STATE?.providers.find((p) => p.id === id)?.canBuild !== false;
 const NO_BUILD_TIP = 'This app takes part in talk only: it can read the project folder but cannot be limited to it for edits, so it never builds';
+/** Is this app connected (found and signed in at the last check)? Unknown counts as yes. */
+const provOk = (id) => id === 'demo' || STATE?.health?.[id]?.ok !== false;
+/** A seat's badge: its persona's sigil (with a dot in its app's colour), a persona photo, or its initial. */
 function avatar(seat) {
   const pr = seat?.personaId ? getPersona(seat.personaId) : null;
-  const img = pr && STATE?.thumbs?.includes(pr.id) ? `background-image:url('/personas/${pr.id}.jpg'),none;` : '';
-  return `<span class="ava" style="background-color:${provColor(seat?.provider)};${img}" data-ava>${esc((seat?.name || '?')[0].toUpperCase())}</span>`;
+  const thumb = pr && STATE?.thumbs?.includes(pr.id);
+  const title = `${seat?.name || ''}${pr ? ` · persona: ${pr.name}` : ''}`;
+  if (pr?.sigil && !thumb) return `<span class="ava has-sigil" style="--prov:${provColor(seat?.provider)}" title="${esc(title)}">${sigilSvg(pr.sigil, { size: 38, label: pr.name, id: pr.id })}</span>`;
+  const img = thumb ? `background-image:url('/personas/${pr.id}.jpg'),none;` : '';
+  const badge = thumb && pr.sigil ? `<span class="badge-sigil">${sigilSvg(pr.sigil, { size: 18, label: pr.name, id: pr.id })}</span>` : '';
+  return `<span class="ava${thumb ? ' thumb' : ''}" style="background-color:${provColor(seat?.provider)};${img}" title="${esc(title)}" data-ava>${esc((seat?.name || '?')[0].toUpperCase())}${badge}</span>`;
+}
+/** App choices for a <select>: apps that are not connected are shown greyed out and cannot be picked. */
+function appOptions(current, label = (p) => p.name) {
+  return STATE.providers.map((p) => {
+    const ok = provOk(p.id);
+    return `<option value="${p.id}" ${p.id === current ? 'selected' : ''} ${!ok && p.id !== current ? 'disabled' : ''}>${esc(label(p))}${ok ? '' : ' (not connected)'}</option>`;
+  }).join('');
+}
+/** Persona choices grouped by kind, for a <select>. */
+function personaOptions(selected = '') {
+  const all = readyPersonas();
+  return `<option value="">None</option>${PERSONA_KINDS.map(([k, label]) => {
+    const list = all.filter((p) => (p.kind || 'custom') === k);
+    return list.length ? `<optgroup label="${esc(label)}">${list.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)}${p.role ? ` · ${esc(p.role)}` : ''}</option>`).join('')}</optgroup>` : '';
+  }).join('')}`;
 }
 // hide initials once a persona thumbnail loads; drop the thumbnail if it fails
 function fixAvatars(root) {
@@ -51,7 +75,7 @@ function fixAvatars(root) {
     if (!m || el.dataset.checked) continue;
     el.dataset.checked = '1';
     const im = new Image();
-    im.onload = () => { el.textContent = ''; };
+    im.onload = () => { for (const n of [...el.childNodes]) if (n.nodeType === 3) n.remove(); }; // keep the sigil badge
     im.onerror = () => { el.style.backgroundImage = 'none'; };
     im.src = m[1];
   }
@@ -131,7 +155,7 @@ function pickPath({ mode = 'folder', title, start } = {}) {
 
 const DRAFT_KEY = 'conclave.draft';
 const emptyDraft = () => ({ templateId: null, styleId: 'roundtable', title: '', objective: '', agenda: '', workspace: '', chair: { name: '', title: '' }, seats: [], docs: [],
-  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0 } });
+  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0, autoRounds: 3 } });
 // the setup on the home screen survives a reload or a restart of the bridge
 const draft = Object.assign(emptyDraft(), local.get(DRAFT_KEY, {}) || {});
 let draftTimer = null;
@@ -278,7 +302,7 @@ async function renderHome() {
         <div id="seatList">${draft.seats.map((s, i) => `
           <div class="seat-edit" data-i="${i}">
             <div class="hd">
-              <select data-k="provider" aria-label="App">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(provShort(p))}${h && h[p.id] && !h[p.id].ok ? ' ⚠' : ''}</option>`).join('')}</select>
+              <select data-k="provider" aria-label="App">${appOptions(s.provider, provShort)}</select>
               <input data-k="name" value="${esc(s.name)}" placeholder="Name (default: ${esc(s.personaId ? getPersona(s.personaId)?.name : s._ph || 'AI')})" aria-label="Seat name">
               <label class="check" title="${provBuilds(s.provider) ? 'Create and edit files in the project folder' : NO_BUILD_TIP}"><input type="checkbox" data-k="build" ${s.build && provBuilds(s.provider) ? 'checked' : ''} ${provBuilds(s.provider) ? '' : 'disabled'}>Can build</label>
               <label class="check" title="The facilitator keeps the whiteboard and summarises long replies"><input type="checkbox" data-k="facilitator" ${s.facilitator ? 'checked' : ''}>Facilitator</label>
@@ -286,7 +310,7 @@ async function renderHome() {
               <button class="small danger" data-del="${i}" aria-label="Remove this seat">✕</button>
             </div>
             <div class="row">
-              <label>Persona<select data-k="personaId"><option value="">None</option>${personas.map((p) => `<option value="${p.id}" ${p.id === s.personaId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+              <label>Persona<select data-k="personaId">${personaOptions(s.personaId)}</select></label>
               <label>Role<input data-k="role" list="roles" value="${esc(s.role)}" placeholder="${esc(roles[i % (roles.length || 1)] || 'Participant')}"></label>
               <label>Model (optional)<input data-k="model" value="${esc(s.model)}" placeholder="app default"></label>
             </div>
@@ -296,8 +320,9 @@ async function renderHome() {
             </div>
           </div>`).join('') || '<p class="muted">No seats yet: add one below.</p>'}</div>
         <div class="row" style="justify-content:flex-start">
-          ${STATE.providers.map((p) => `<button class="small" data-add="${p.id}" style="flex:none">+ ${esc(provShort(p))}</button>`).join('')}
+          ${STATE.providers.map((p) => `<button class="small" data-add="${p.id}" style="flex:none" ${provOk(p.id) ? '' : `title="${esc(provShort(p))} is not connected yet: ${esc(p.install || 'install and sign in to it first')}"`}>+ ${esc(provShort(p))}${provOk(p.id) ? '' : ' ⚠'}</button>`).join('')}
         </div>
+        <p class="persona-note">${esc(PERSONA_DISCLAIMER)}</p>
       </div>
       <div class="card">
         <h2>Materials</h2>
@@ -316,6 +341,7 @@ async function renderHome() {
           <label>Cross-talk cap<input id="crossCap" type="number" min="0" max="20" value="${draft.settings.crossCap}"></label>
           <label>Time box (hours, 0 = none)<input id="timeBox" type="number" min="0" max="336" step="0.5" value="${tb ? +(tb / 60).toFixed(2) : 0}"></label>
           <label>Votes carry with<select id="voteThreshold"><option value="0" ${!draft.settings.voteThreshold ? 'selected' : ''}>Most votes</option><option value="0.5" ${draft.settings.voteThreshold === 0.5 ? 'selected' : ''}>More than half</option><option value="0.667" ${draft.settings.voteThreshold > 0.6 ? 'selected' : ''}>Two-thirds</option></select></label>
+          <label title="After you speak, the room keeps working for this many rounds before it checks in with you. It stops sooner if a seat needs you.">Rounds before checking in<input id="autoRounds" type="number" min="1" max="20" value="${draft.settings.autoRounds ?? 3}"></label>
         </div>
       </div>
       <div class="convene-bar">
@@ -369,6 +395,7 @@ function readDraft() {
   draft.settings.maxWords = Number($('#maxWords').value) || 80; draft.settings.crossCap = Number($('#crossCap').value) || 0;
   draft.settings.timeBoxMin = Math.round((Number($('#timeBox').value) || 0) * 60);
   draft.settings.voteThreshold = Number($('#voteThreshold').value) || 0;
+  draft.settings.autoRounds = Math.max(1, Math.min(20, Number($('#autoRounds').value) || 1));
   for (const el of $$('.seat-edit')) {
     const s = draft.seats[+el.dataset.i];
     if (!s) continue;
@@ -503,14 +530,18 @@ let unread = 0;         // new replies while the page is hidden
 let newBelow = 0;       // new messages below the fold
 const NOTIFY_KEY = 'conclave.notify';
 const canNotify = () => 'Notification' in window && window.isSecureContext;
-const WORKING = { build: 'Building', ballot: 'Voting', summary: 'Summarising', pickup: 'Writing pickup note', rollcall: 'Joining', turn: 'Thinking' };
+const WORKING = { build: 'Building', ballot: 'Voting', summary: 'Summarising', pickup: 'Writing pickup note', rollcall: 'Joining', turn: 'Thinking', handoff: 'Writing a handoff note' };
+let viewPage = null;    // the flipchart page the chair is looking at (the page on top unless they flip)
+let lastTop = null;     // the page that was on top at the last render
+let filesData = null;   // {sig, files, workspace} for the Files tab
 
 const seatOf = (id) => M?.seats.find((s) => s.id === id);
+const cannotWork = (seat) => (seat ? cannotWorkIn(M, seat) : null);
 const nameOf = (id) => (id === 'chair' ? M.chair.name : id === 'system' ? 'Clerk' : seatOf(id)?.name || 'Unknown');
 const running = () => !!M && (M.busy > 0 || M.seats.some((s) => s.status === 'thinking'));
 
 async function openRoom(id) {
-  if (!STATE) await loadState();
+  await loadState(); // fresh app health, so the room knows which apps are connected
   es?.close();
   M = null; lastSeen = 0; selId = null; boardDirty = false; newBelow = 0; unread = 0;
   feedCache.clear(); for (const k of Object.keys(sigs)) delete sigs[k];
@@ -529,6 +560,7 @@ async function openRoom(id) {
         <button class="new-pill hidden" id="newPill" type="button">↓ New messages</button>
         <div class="typing" id="typing"></div>
       </div>
+      <div class="needs hidden" id="needs" role="status" aria-live="polite"></div>
       <div class="composer">
         <div class="cin">
           <textarea id="input" rows="1" enterkeyhint="send" autocapitalize="sentences" placeholder="Message the room" title="@Name gives someone the floor; @all addresses everyone" aria-label="Message the room"></textarea>
@@ -609,30 +641,43 @@ function seatStatus(s) {
   if (s.benched) return `<div class="st err">Sitting out after ${s.benched.missing ? 'its app could not be found' : 'failed turns'}: ${esc(s.benched.reason || '')}</div>`;
   if (s.status === 'error') return `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
   const hand = M.hands.includes(s.id);
-  return `<div class="st">${s.muted ? 'Muted' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${fmtElapsed(Math.round(s.lastMs / 1000))}` : 'Ready'}</div>`;
+  return `<div class="st">${s.muted ? 'Muted: still in the room and following along, but does not speak' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${fmtElapsed(Math.round(s.lastMs / 1000))}` : 'Ready'}</div>`;
+}
+
+/** What a seat just did, is doing and will do next: a look over its shoulder. */
+function workHtml(s) {
+  const w = s.work || {};
+  const doing = s.status === 'thinking' ? `${WORKING[s.working] || 'Thinking'}${w.doing ? `: ${w.doing}` : ''}` : w.doing;
+  const rows = [['did', '✓', 'Just did', w.did], ['doing', '▶', 'Doing', doing], ['next', '→', 'Next', w.next]].filter((r) => r[3]);
+  return rows.length ? `<ul class="work">${rows.map(([k, i, label, v]) => `<li class="${k}" title="${label}"><i aria-hidden="true">${i}</i><span><span class="sr-only">${label}: </span>${esc(v)}</span></li>`).join('')}</ul>` : '';
 }
 
 function renderSeats() {
   const lastErr = (s) => M.transcript.findLast((x) => x.kind === 'error' && x.seatId === s.id && x.retry && !x.retried);
   const seats = M.seats.filter((s) => !s.removed);
-  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, lastErr(s)?.id]), M.hands, !!M.workspace]);
+  const gone = M.seats.filter((s) => s.removed);
+  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.stance, s.usualRole, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, s.work, lastErr(s)?.id]), gone.map((s) => s.id), M.hands, !!M.workspace, STATE.health]);
   if (sig !== sigs.seats) {
     sigs.seats = sig;
     const el = $('#seats');
     el.innerHTML = seats.map((s) => {
       const err = lastErr(s);
+      const busy = s.status === 'thinking';
       return `<div class="seat st-${s.status} ${s.muted ? 'muted' : ''} ${s.benched ? 'benched' : ''}" data-seat="${s.id}">
-      <div class="hd">${avatar(s)}<div class="grow"><div class="nm">${esc(s.name)}${s.facilitator ? ' <span class="pill">facilitator</span>' : ''}${s.build && provBuilds(s.provider) && M.workspace ? ' <span class="pill build" title="Creates and edits files in the project folder">builds</span>' : ''}</div><div class="rl" title="${esc(s.role)}">${esc(s.role)}</div></div></div>
-      <div class="provline"><span class="prov"><i style="background:${provColor(s.provider)}"></i>${esc(provName(s.provider))}${s.model ? ' · ' + esc(s.model) : ''}</span></div>
+      <div class="hd">${avatar(s)}<div class="grow"><div class="nm">${esc(s.name)}${s.facilitator ? ' <span class="pill">facilitator</span>' : ''}${s.build && provBuilds(s.provider) && M.workspace ? ' <span class="pill build" title="Creates and edits files in the project folder">builds</span>' : ''}</div><div class="rl" title="${esc(s.role)}">${esc(s.role)}${s.usualRole ? ` <span class="muted">(usually ${esc(s.usualRole)})</span>` : ''}</div>${s.stance ? `<div class="stance">Stance: ${esc(s.stance)}</div>` : ''}</div></div>
+      <div class="provline"><select class="appsel" data-swap="${s.id}" ${busy ? 'disabled' : ''} title="${busy ? 'Wait for this turn to finish, or cancel it, to switch apps' : 'Move this seat to another AI app. It keeps its name, role and lists, and carries a handoff note across.'}" aria-label="AI app for ${esc(s.name)}">${appOptions(s.provider, (p) => provName(p.id))}</select>${s.model ? ` <span class="muted small-print">${esc(s.model)}</span>` : ''}</div>
+      ${workHtml(s)}
       ${seatStatus(s)}
       <div class="acts">
-        ${s.status === 'thinking' ? `<button class="small" data-cancel="${s.id}">Cancel</button>` : `${err ? `<button class="small primary" data-retry="${err.id}">Retry</button>` : ''}<button class="small" data-floor="${s.id}">Give floor</button><button class="small" data-assign="${s.id}" title="Give this seat a piece of work to deliver in full">Assign…</button>`}
-        ${s.benched && s.status !== 'thinking' ? `<button class="small" data-unbench="${s.id}" title="Include it in rounds and votes again">Bring back</button>` : ''}
-        <button class="small" data-mute="${s.id}">${s.muted ? 'Unmute' : 'Mute'}</button>
+        ${busy ? `<button class="small" data-cancel="${s.id}">Cancel</button>` : `${err ? `<button class="small primary" data-retry="${err.id}">Retry</button>` : ''}<button class="small" data-floor="${s.id}">Give floor</button><button class="small" data-assign="${s.id}" title="Give this seat a piece of work to deliver in full">Assign…</button>`}
+        ${s.benched && !busy ? `<button class="small" data-unbench="${s.id}" title="Include it in rounds and votes again">Bring back</button>` : ''}
+        <button class="small" data-mute="${s.id}" title="${s.muted ? 'Let this seat speak again' : 'Keep this seat in the room, following along, but stop it speaking'}">${s.muted ? 'Unmute' : 'Mute'}</button>
+        <button class="small" data-role="${s.id}" title="Change this seat's role or stance, make it the facilitator, or swap roles with another seat">Role…</button>
         ${M.workspace && provBuilds(s.provider) ? `<button class="small" data-build="${s.id}" title="Allow or stop file changes in the project folder">${s.build ? 'Stop building' : 'Let it build'}</button>` : ''}
-        ${s.status === 'error' || s.benched ? `<select class="small" data-swap="${s.id}" title="Switch this seat to another app" aria-label="Switch app">${STATE.providers.map((p) => `<option value="${p.id}" ${p.id === s.provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+        <button class="small danger" data-dismiss="${s.id}" title="Remove this seat from the meeting, with a notice to the room">Dismiss</button>
       </div></div>`;
-    }).join('') + `<div class="addseats"><button class="small" data-addseat="1">+ Add a seat</button></div>`;
+    }).join('') + (gone.length ? `<div class="dismissed">Dismissed: ${gone.map((s) => `<span>${esc(s.name)}</span><button class="small" data-readmit="${s.id}" title="Bring ${esc(s.name)} back into the meeting">Readmit</button>`).join('')}</div>` : '')
+      + `<div class="addseats"><button class="small" data-addseat="1">+ Add a seat</button></div>`;
     fixAvatars(el);
     tickTimers();
   }
@@ -759,13 +804,78 @@ async function toggleNotify() {
 }
 
 function sideSig() {
-  const pick = { board: [M.board, boardDirty], agenda: M.agenda, list: M.list, actions: M.actions, motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
+  const pick = { board: [M.pages, M.page, viewPage, boardDirty], work: [M.seats, M.actions], files: [filesData, M.fileNotes], agenda: M.agenda, list: M.list, actions: M.actions, motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
   return JSON.stringify([sideTab, pick, M.seats.map((s) => s.name), STATE.remote]);
 }
 
+/** The files tab reads the project folder through the bridge, again whenever a turn may have changed it. */
+function loadFiles() {
+  const sig = JSON.stringify([M.id, M.transcript.length, M.checkpoints, M.fileNotes]);
+  if (filesData?.sig === sig || filesData?.loading === sig) return;
+  const id = M.id;
+  filesData = { ...(filesData?.sig?.startsWith(`["${id}"`) ? filesData : { files: null }), loading: sig };
+  api(`meetings/${id}/files`).then((r) => { if (M?.id !== id) return; filesData = { sig, files: r.files, workspace: r.workspace }; renderSide(); })
+    .catch((e) => { filesData = { sig, files: [], error: e.message }; renderSide(); });
+}
+
+const ago = (ts) => { const s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; };
+
+function flipchartHtml() {
+  const pages = M.pages || [];
+  // follow the page on top when it changes, unless the chair is editing the page they are looking at
+  if (M.page !== lastTop && !boardDirty) { viewPage = M.page; }
+  lastTop = M.page;
+  if (!pages.some((p) => p.id === viewPage)) viewPage = M.page || pages[0]?.id || null;
+  const p = pages.find((x) => x.id === viewPage);
+  const i = pages.indexOf(p);
+  sigs.boardBase = p ? p.text || '' : '';
+  const head = `<div class="flip-head">
+      <button class="small" data-pagego="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Previous page">◀</button>
+      <select id="pageSel" aria-label="Flipchart page">${pages.map((x, n) => `<option value="${x.id}" ${x.id === viewPage ? 'selected' : ''}>${n + 1}. ${esc(x.title)}${x.id === M.page ? ' (on top)' : ''}</option>`).join('') || '<option>No pages yet</option>'}</select>
+      <button class="small" data-pagego="1" ${i < 0 || i >= pages.length - 1 ? 'disabled' : ''} aria-label="Next page">▶</button>
+      <button class="small" id="newPage" title="Start a new page for a new subject and put it on top">+ Page</button>
+    </div>`;
+  if (!p) return `${head}<p class="muted small-print">The flipchart has one page per major subject, with the current one on top. The facilitator starts pages with [[PAGE: subject]]; you can add one with <b>+ Page</b>.</p>`;
+  return `${head}
+    <div class="flip-sub">Page ${i + 1} of ${pages.length} · ${p.id === M.page ? '<span class="top">On top: the page every seat sees</span>' : `<button class="small" data-pagetop="${p.id}" title="Make this the page every seat sees">Put on top</button>`}${p.by ? ` · last written by ${esc(nameOf(p.by))}` : ''}${p.ts ? ` ${ago(p.ts)}` : ''}</div>
+    <p class="board-note hidden" id="boardNote">This page changed while you were editing. <b>Save</b> keeps your version; <b>Discard</b> shows the new one.</p>
+    <label class="small-print">Subject<input id="pageTitle" value="${esc(p.title)}"></label>
+    <textarea id="boardText" placeholder="Subject, decisions, open questions, positions…">${esc(p.text || '')}</textarea>
+    <div class="row" style="justify-content:flex-start;margin-top:6px"><button class="small" id="saveBoard" style="flex:none">Save page</button><button class="small hidden" id="discardBoard" style="flex:none">Discard changes</button><span class="grow"></span><button class="small danger" data-delpage="${p.id}" style="flex:none" title="Tear this page off the flipchart">Tear off</button></div>`;
+}
+
+function workHtmlAll() {
+  const seats = M.seats.filter((s) => !s.removed);
+  const openActs = M.actions.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => !a.done);
+  const unowned = openActs.filter(({ a }) => !a.owner);
+  return `<p class="muted small-print" style="margin-top:0">What each seat just did, is doing and will do next, and the open actions it owns.</p>${seats.map((s) => {
+    const mine = openActs.filter(({ a }) => a.owner === s.id);
+    const files = new Set(M.transcript.filter((x) => x.from === s.id && x.changed?.length && !x.reverted).flatMap((x) => x.changed.map((f) => f.path)));
+    return `<div class="workload"><div class="hd">${avatar(s)}<div class="grow"><b>${esc(s.name)}</b><small>${esc(s.role)}${s.facilitator ? ' · facilitator' : ''}${s.muted ? ' · muted' : ''} · ${esc(provName(s.provider))}${files.size ? ` · ${files.size} file${files.size === 1 ? '' : 's'} changed` : ''}</small></div></div>
+      ${workHtml(s) || '<p class="muted small-print" style="margin:4px 0 0">No work line yet.</p>'}
+      ${mine.length ? `<ul class="mine">${mine.map(({ a, n }) => `<li>Action ${n}: ${esc(a.text)}</li>`).join('')}</ul>` : ''}</div>`;
+  }).join('')}${unowned.length ? `<h3>Actions with no owner</h3><ul class="items">${unowned.map(({ a, n }) => `<li><span class="grow">Action ${n}: ${esc(a.text)}</span></li>`).join('')}</ul>` : ''}`;
+}
+
+function filesHtml() {
+  if (!M.workspace) return '<p class="muted">This meeting has no project folder, so there are no files to track. Seats can still share text and log assets.</p>';
+  loadFiles();
+  if (!filesData?.files) return '<p class="muted">Reading the project folder…</p>';
+  if (filesData.error) return `<p class="bad">${esc(filesData.error)}</p>`;
+  const rows = filesData.files.map((f) => {
+    const who = f.last ? (f.last.by === 'chair' ? 'You (material)' : `${esc(nameOf(f.last.by))}${f.last.reverted ? ' (undone)' : ''}`) : '<span class="muted">before this meeting</span>';
+    const st = f.note ? `<span class="fstate ${esc(f.note.status.toLowerCase().replace(/\s+/g, '-'))}" title="Set by ${esc(nameOf(f.note.by))}">${esc(f.note.status)}</span>` : '';
+    return `<tr><td class="p">${esc(f.path)} ${st}</td><td>${who}</td><td class="st">${ago(f.mtime)}</td></tr>`;
+  }).join('');
+  return `<p class="muted small-print" style="margin-top:0">Everything in the project folder, newest first: who changed it last in this meeting, and the state the facilitator has recorded with [[FILE]]. Ask the facilitator about any of it.</p>
+    ${STATE.remote ? '' : '<div class="row" style="justify-content:flex-start"><button class="small" data-openws="1" style="flex:none">Open folder</button></div>'}
+    ${rows ? `<table class="files-table"><tbody>${rows}</tbody></table>` : '<p class="muted">The folder is empty so far.</p>'}${filesData.files.length >= 400 ? '<p class="muted small-print">Showing the first 400 files.</p>' : ''}`;
+}
+
 function renderSide() {
-  const counts = { board: M.board ? '•' : '', agenda: M.agenda.length, list: M.list.length, actions: M.actions.length, motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
-  const labels = { board: 'Whiteboard', agenda: 'Agenda', list: 'List', actions: 'Actions', motions: 'Motions', votes: 'Votes', assets: 'Assets' };
+  const openActs = M.actions.filter((a) => !a.done).length;
+  const counts = { board: (M.pages || []).length || (M.board ? '•' : ''), work: '', files: '', agenda: M.agenda.length, list: M.list.length, actions: openActs ? `${openActs}/${M.actions.length}` : M.actions.length, motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
+  const labels = { board: 'Flipchart', work: 'Work', files: 'Files', agenda: 'Agenda', list: 'List', actions: 'Actions', motions: 'Motions', votes: 'Votes', assets: 'Assets' };
   const tsig = JSON.stringify([sideTab, counts]);
   if (tsig !== sigs.tabs) {
     sigs.tabs = tsig;
@@ -774,26 +884,31 @@ function renderSide() {
   const pane = $('#pane');
   // never sweep away what the chair is typing in the panel
   const typing = pane.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  const viewedText = () => (M.pages || []).find((p) => p.id === viewPage)?.text || '';
   if (typing && sigs.sideTab === sideTab) {
-    if (sideTab === 'board' && boardDirty && M.board !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden');
+    if (sideTab === 'board' && boardDirty && viewedText() !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden');
     return;
   }
   const sig = sideSig();
   if (sig === sigs.side) return;
   sigs.side = sig; sigs.sideTab = sideTab;
   if (sideTab === 'board') {
-    if (boardDirty) { if (M.board !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden'); return; }
-    sigs.boardBase = M.board || '';
-    pane.innerHTML = `<p class="muted small-print" style="margin-top:0">The facilitator keeps this up to date with [[BOARD]]. Every seat sees it each turn. You can edit it too.</p>
-      <p class="board-note hidden" id="boardNote">The board changed while you were editing. <b>Save</b> keeps your version; <b>Discard</b> shows the new one.</p>
-      <textarea id="boardText" placeholder="Current item, decisions, open questions, positions…">${esc(M.board || '')}</textarea>
-      <div class="row" style="justify-content:flex-start;margin-top:6px"><button class="small" id="saveBoard" style="flex:none">Save whiteboard</button><button class="small hidden" id="discardBoard" style="flex:none">Discard changes</button></div>`;
+    if (boardDirty) { if (viewedText() !== sigs.boardBase) $('#boardNote')?.classList.remove('hidden'); return; }
+    pane.innerHTML = flipchartHtml();
     return;
   }
+  if (sideTab === 'work') { pane.innerHTML = workHtmlAll(); fixAvatars(pane); return; }
+  if (sideTab === 'files') { pane.innerHTML = filesHtml(); return; }
   const item = (it, key, extra = '') => `<li class="${it.done ? 'done' : ''}"><input type="checkbox" data-toggle="${key}:${it.id}" ${it.done ? 'checked' : ''} aria-label="Done"><span class="grow">${esc(it.text)}<small>${esc(nameOf(it.by || 'chair'))}${extra}</small></span></li>`;
   if (sideTab === 'agenda') pane.innerHTML = `<ul class="items">${M.agenda.map((a) => item({ ...a, by: 'chair' }, 'agenda')).join('') || '<li class="muted">No agenda yet.</li>'}</ul><div class="row" style="margin-top:8px"><input id="newAgenda" placeholder="Add an agenda item" enterkeyhint="done"><button class="small" id="addAgenda" style="flex:none">Add</button></div>`;
-  if (sideTab === 'list') pane.innerHTML = `<ul class="items">${M.list.map((i) => item(i, 'list')).join('') || '<li class="muted">Seats add items with [[PROPOSE: …]].</li>'}</ul>`;
-  if (sideTab === 'actions') pane.innerHTML = `<ul class="items">${M.actions.map((i) => item(i, 'actions')).join('') || '<li class="muted">Seats propose actions with [[ACTION: @Name — task]].</li>'}</ul>`;
+  if (sideTab === 'list') {
+    const open = M.list.filter((i) => !i.done).length;
+    const head = M.list.length ? `<p class="small-print muted" style="margin-top:0">${open} open${open >= LIST_CAP ? ` · full: only the facilitator can add until some are merged or closed` : ''}</p>` : '';
+    const also = (i) => `${i.also?.length ? ` · also: ${i.also.map(nameOf).join(', ')}` : ''}${i.mergedInto ? ` · merged into ${M.list.findIndex((x) => x.id === i.mergedInto) + 1}` : ''}`;
+    pane.innerHTML = `${head}<ul class="items">${M.list.map((i, n) => item({ ...i, text: `${n + 1}. ${i.text}` }, 'list', also(i))).join('') || '<li class="muted">Seats add items with [[PROPOSE: …]].</li>'}</ul>`;
+  }
+  const ownerNote = (i) => { if (!i.owner) return ` · no owner yet${i.from ? ` (was ${nameOf(i.from)})` : ''}`; const why = cannotWork(M.seats.find((s) => s.id === i.owner)); return ` · owner: ${nameOf(i.owner)}${why ? ` ⚠ ${why}` : ''}`; };
+  if (sideTab === 'actions') pane.innerHTML = `<ul class="items">${M.actions.map((i, n) => item({ ...i, text: `${n + 1}. ${i.text}` }, 'actions', `${ownerNote(i)}${i.done && i.doneBy ? ` · closed by ${nameOf(i.doneBy)}` : ''}`)).join('') || '<li class="muted">Seats propose actions with [[ACTION: @Name — task]]. The facilitator chases them.</li>'}</ul>`;
   if (sideTab === 'motions') pane.innerHTML = `<ul class="items">${M.motions.map((o) => `<li><span class="grow">${esc(o.text)}<small>${esc(nameOf(o.by))} · ${esc(o.status)}</small></span>${o.status === 'tabled' ? `<button class="small" data-putvote="${o.id}">Put to vote</button>` : ''}</li>`).join('') || '<li class="muted">Seats move motions with [[MOTION: …]].</li>'}</ul>`;
   if (sideTab === 'votes') {
     pane.innerHTML = `<ul class="items">${M.votes.slice().reverse().map((v) => {
@@ -815,12 +930,24 @@ function renderStatus() {
   const phase = M.agenda.find((a) => !a.done)?.text;
   const bits = [];
   if (M.saveError) bits.push(`<span class="err-text">⚠ ${esc(M.saveError)}</span>`);
-  if (phase) bits.push(`Now: <b>${esc(phase)}</b> <span>(${done}/${total})</span>`);
+  const on = M.itemNow;
+  if (phase) bits.push(`Now: <b>${esc(phase)}</b> <span>(${done}/${total})</span>${on?.msgs ? ` <span class="${on.msgs >= on.limit ? 'needwarn' : ''}" title="Seat messages on this agenda item. Past ${on.limit}, the facilitator is asked to wrap it up; past ${on.limit * 2}, the room pauses for you.">· ${on.msgs} msg${on.msgs === 1 ? '' : 's'}</span>` : ''}`);
   if (progress !== null) bits.push(`<span class="bar"><i style="width:${progress}%"></i></span> ${progress}%`);
   if (M.deadline) bits.push(`⏱ <b data-deadline="${M.deadline}">${M.deadline > Date.now() ? fmtLeft(M.deadline - Date.now()) + ' left' : 'time is up'}</b>`);
   if (M.statusLine) bits.push(`“${esc(M.statusLine)}”`);
   if (M.workspace) bits.push(`📁 ${STATE.remote ? `<span title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</span>` : `<a href="#" data-openws="1" title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</a>`}${M.checkpoints ? ` · ${M.checkpoints} checkpoints` : ''}`);
   if (M.lastDecision?.carried) bits.push('✔ ' + esc(M.lastDecision.text.slice(-90)));
+  const asks = (M.asks || []).filter((a) => a.open).length;
+  if (asks) bits.push(`<span class="needwarn">✋ ${asks} waiting on you</span>`);
+  // apps that are not connected, and seats that cannot answer: what you need to fix to use them
+  const down = STATE.providers.filter((p) => p.id !== 'demo' && !provOk(p.id));
+  if (down.length) bits.push(`<button class="appwarn" data-recheck="1" title="${esc(down.map((p) => `${p.app}: ${STATE.health?.[p.id]?.error || p.install || 'not found'}`).join('\n'))}\n\nClick to check again.">⚠ Not connected: ${down.map((p) => esc(p.name)).join(', ')}</button>`);
+  const out = M.seats.filter((s) => !s.removed && (s.benched || s.status === 'error'));
+  if (out.length) bits.push(`<span class="err-text" title="${esc(out.map((s) => `${s.name}: ${s.benched?.reason || s.lastError || 'error'}`).join('\n'))}">⚠ Not answering: ${out.map((s) => esc(s.name)).join(', ')}</span>`);
+  const fi = M.facilIssue;
+  if (fi) bits.push(fi.suggestId
+    ? `<button class="appwarn" data-makefacil="${fi.suggestId}" title="${esc(fi.name)} is the facilitator but is ${esc(fi.why)}, so nobody is working the lists, the flipchart or the files.">⚠ Facilitator ${esc(fi.name)}: ${esc(fi.why)} · Make ${esc(fi.suggestName)} facilitator</button>`
+    : `<span class="err-text" title="Use Role… on another seat to make it facilitator, or switch ${esc(fi.name)} to a connected app.">⚠ Facilitator ${esc(fi.name)}: ${esc(fi.why)}</span>`);
   const html = bits.join('<span>·</span>');
   if (html === sigs.status) return;
   sigs.status = html;
@@ -829,9 +956,25 @@ function renderStatus() {
   el.classList.toggle('hidden', !bits.length);
 }
 
+/** Above the composer: what the room is waiting on you for, in plain words, and what to do about it. */
+function renderNeeds() {
+  const asks = (M.asks || []).filter((a) => a.open);
+  const paused = !running() && M.paused && M.paused.reason !== 'ask' && M.status === 'open' ? M.paused : null;
+  const sig = JSON.stringify([asks.map((a) => a.id), paused?.ts, running()]);
+  if (sig === sigs.needs) return;
+  sigs.needs = sig;
+  const el = $('#needs');
+  const rows = asks.map((a) => `<div class="need"><span class="grow"><b class="why">Needs your decision</b><b>${esc(nameOf(a.from))}</b> asks: ${esc(a.text)}</span><button class="small primary" data-answer="${a.id}" title="Reply to ${esc(nameOf(a.from))} in the message box">Answer</button><button class="small" data-askdone="${a.id}" title="Close this without answering">Not now</button></div>`);
+  if (paused?.reason === 'drift') rows.push(`<div class="need"><span class="grow"><b class="why">Time to move on?</b>${esc(paused.text)}</span><button class="small primary" data-nextitem="1" title="Close this agenda item and start the next">Move on</button><button class="small" data-stayitem="1" title="Stay on this item and keep going">Stay on it</button></div>`);
+  else if (paused?.reason === 'finished') rows.push(`<div class="need"><span class="grow"><b class="why">Agenda done</b>${esc(paused.text)}</span><button class="small primary" data-adjourn="1" title="End the meeting: each seat writes a pickup note and the minutes are saved">Adjourn</button><button class="small" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
+  else if (paused) rows.push(`<div class="need"><span class="grow"><b class="why">The room is waiting for you</b>${esc(paused.text)}</span><button class="small primary" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
+  el.innerHTML = rows.join('');
+  el.classList.toggle('hidden', !rows.length);
+}
+
 function renderRoom() {
   if (!M) return;
-  renderTop(); renderStatus(); renderSeats(); renderFeed(); renderSide();
+  renderTop(); renderStatus(); renderSeats(); renderFeed(); renderSide(); renderNeeds();
 }
 
 function tickTimers() {
@@ -879,12 +1022,33 @@ async function openAssign(seat) {
   if (work) await post(`meetings/${M.id}/floor`, { seatId: seat.id, extra: work });
 }
 
+/** Role…: a new role or stance, the facilitator's chair, or a swap with another seat. No rebriefing needed. */
+async function openRole(seat) {
+  const dlg = $('#roleDlg');
+  const f = dlg.querySelector('form');
+  f.reset();
+  $('#roleTitle').textContent = `${seat.name}'s part in the room`;
+  f.role.value = seat.role || '';
+  f.stance.value = seat.stance || '';
+  f.facilitator.checked = !!seat.facilitator;
+  const others = M.seats.filter((s) => !s.removed && s.id !== seat.id);
+  f.swapWith.innerHTML = `<option value="">Nobody: just make the changes above</option>${others.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(s.role)}${s.facilitator ? ', facilitator' : ''})</option>`).join('')}`;
+  $('#roleRoles').innerHTML = [...new Set([...(getStyle(M.styleId).roles || []), 'Facilitator', "Devil's advocate", 'Critic', 'Supporter', 'Note-taker'])].map((r) => `<option value="${esc(r)}">`).join('');
+  $('#roleRestore').classList.toggle('hidden', !seat.usualRole);
+  $('#roleRestore').textContent = seat.usualRole ? `Back to ${seat.usualRole}` : '';
+  const v = await sheet(dlg);
+  if (v === 'restore') return post(`meetings/${M.id}/role`, { seatId: seat.id, restore: true });
+  if (v !== 'ok') return;
+  if (f.swapWith.value) return post(`meetings/${M.id}/role`, { seatId: seat.id, swapWith: f.swapWith.value });
+  await post(`meetings/${M.id}/role`, { seatId: seat.id, role: f.role.value, stance: f.stance.value, facilitator: f.facilitator.checked });
+}
+
 async function openAddSeat() {
   const dlg = $('#seatDlg');
   const f = dlg.querySelector('form');
   f.reset();
-  f.provider.innerHTML = STATE.providers.map((p) => `<option value="${p.id}">${esc(provShort(p))}${STATE.health?.[p.id] && !STATE.health[p.id].ok ? ' ⚠' : ''}</option>`).join('');
-  f.personaId.innerHTML = `<option value="">None</option>${readyPersonas().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}`;
+  f.provider.innerHTML = appOptions(STATE.providers.find((p) => provOk(p.id) && p.id !== 'demo')?.id || 'demo', provShort);
+  f.personaId.innerHTML = personaOptions();
   $('#seatRoles').innerHTML = (getStyle(M.styleId).roles || []).map((r) => `<option value="${esc(r)}">`).join('');
   $('#seatBuildRow').classList.toggle('hidden', !M.workspace);
   f.build.checked = !!getStyle(M.styleId).build;
@@ -900,9 +1064,10 @@ async function openSettings() {
   f.timeBox.value = M.settings.timeBoxMin ? +(M.settings.timeBoxMin / 60).toFixed(2) : 0;
   f.voteThreshold.value = String(M.settings.voteThreshold > 0.6 ? 0.667 : M.settings.voteThreshold || 0);
   f.extraRules.value = M.settings.extraRules || '';
+  f.autoRounds.value = M.settings.autoRounds || 1;
   if (await sheet(dlg) !== 'ok') return;
   try {
-    await api(`meetings/${M.id}`, { method: 'PATCH', body: { title: f.title.value, objective: f.objective.value, settings: { maxWords: Number(f.maxWords.value) || 80, crossCap: Number(f.crossCap.value) || 0, timeBoxMin: Math.round((Number(f.timeBox.value) || 0) * 60), voteThreshold: Number(f.voteThreshold.value) || 0, extraRules: f.extraRules.value } } });
+    await api(`meetings/${M.id}`, { method: 'PATCH', body: { title: f.title.value, objective: f.objective.value, settings: { maxWords: Number(f.maxWords.value) || 80, crossCap: Number(f.crossCap.value) || 0, timeBoxMin: Math.round((Number(f.timeBox.value) || 0) * 60), voteThreshold: Number(f.voteThreshold.value) || 0, extraRules: f.extraRules.value, autoRounds: Number(f.autoRounds.value) || 1 } } });
     toast('Settings saved');
   } catch (e) { toast(e.message, true); }
 }
@@ -926,7 +1091,7 @@ function reuseSetup() {
     styleId: M.styleId, title: M.title, objective: M.objective || '', agenda: M.agenda.map((a) => a.text).join('\n'), workspace: M.workspace || '',
     chair: { name: M.chair.name, title: M.chair.title === getStyle(M.styleId).chairTitle ? '' : M.chair.title },
     seats: M.seats.filter((s) => !s.removed).map((s) => ({ provider: s.provider, name: s.name, role: s.role, specialization: s.specialization, persona: s.persona, personaId: s.personaId || '', instructions: s.instructions, model: s.model, facilitator: !!s.facilitator, build: !!s.build })),
-    settings: { floor: M.settings.floor, maxWords: M.settings.maxWords, crossCap: M.settings.crossCap, extraRules: M.settings.extraRules || '', timeBoxMin: M.settings.timeBoxMin || 0, voteThreshold: M.settings.voteThreshold || 0 },
+    settings: { floor: M.settings.floor, maxWords: M.settings.maxWords, crossCap: M.settings.crossCap, extraRules: M.settings.extraRules || '', timeBoxMin: M.settings.timeBoxMin || 0, voteThreshold: M.settings.voteThreshold || 0, autoRounds: M.settings.autoRounds || 1 },
   });
   local.set(DRAFT_KEY, draft);
   location.hash = '#/';
@@ -1020,16 +1185,42 @@ function bindRoom() {
       else if (d.openws) { e.preventDefault(); await post('open-folder', { meeting: M.id }); }
       else if (b.id === 'addMat') { const files = await pickPath({ mode: 'files', title: 'Share files with the room', start: M.workspace || '' }); for (const p of files || []) await api(`meetings/${M.id}`, { method: 'PATCH', body: { addDoc: { path: p } } }); }
       else if (d.goto) { e.preventDefault(); const el = $(`#feed [data-id="${d.goto}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.classList.add('reading'); setTimeout(() => el?.classList.remove('reading'), 1500); }
-      else if (b.id === 'saveBoard') { await api(`meetings/${M.id}`, { method: 'PATCH', body: { board: $('#boardText').value } }); boardDirty = false; sigs.side = null; toast('Whiteboard saved'); $('#boardText').blur(); }
+      else if (d.role) await openRole(seatOf(d.role));
+      else if (d.dismiss) { const s = seatOf(d.dismiss); if (confirm(`Dismiss ${s.name} from the meeting?\n\nThe room gets a notice, and ${s.name} takes no further part: no turns, no votes. (To keep ${s.name} in the room but silent, use Mute instead.) You can readmit them later.`)) { await post(`meetings/${M.id}/dismiss`, { seatId: s.id }); toast(`${s.name} was dismissed`); } }
+      else if (d.readmit) { await post(`meetings/${M.id}/readmit`, { seatId: d.readmit }); }
+      else if (d.adjourn) $('#endBtn')?.click();
+      else if (d.keepgoing) { b.disabled = true; await post(`meetings/${M.id}/keep-going`); }
+      else if (d.askdone) await api(`meetings/${M.id}`, { method: 'PATCH', body: { ask: { id: d.askdone, open: false } } });
+      else if (d.nextitem) { b.disabled = true; await api(`meetings/${M.id}`, { method: 'PATCH', body: { nextItem: true } }); await post(`meetings/${M.id}/keep-going`); }
+      else if (d.stayitem) { b.disabled = true; await api(`meetings/${M.id}`, { method: 'PATCH', body: { stayItem: true } }); await post(`meetings/${M.id}/keep-going`); }
+      else if (d.makefacil) { b.disabled = true; await post(`meetings/${M.id}/role`, { seatId: d.makefacil, facilitator: true }); }
+      else if (d.answer) { const a = M.asks.find((x) => x.id === d.answer); const who = seatOf(a?.from)?.name; if (who && !new RegExp(`@${who.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(input.value)) input.value = `@${who} ${input.value}`.trimEnd() + ' '; $('.room').dataset.pane = 'chat'; input.focus(); autosize(input); }
+      else if (d.recheck) { b.disabled = true; b.textContent = 'Checking apps…'; STATE.health = await post('check'); sigs.status = null; sigs.seats = null; renderRoom(); toast(STATE.providers.filter((p) => p.id !== 'demo' && !provOk(p.id)).length ? 'Some apps are still not connected' : 'Every app is connected'); }
+      else if (d.pagego) { const pages = M.pages || []; const i = pages.findIndex((p) => p.id === viewPage) + Number(d.pagego); if (pages[i] && !(boardDirty && !confirm('Discard your unsaved changes to this page?'))) { boardDirty = false; viewPage = pages[i].id; sigs.side = null; renderSide(); } }
+      else if (d.pagetop) await api(`meetings/${M.id}`, { method: 'PATCH', body: { topPage: d.pagetop } });
+      else if (d.delpage) { const p = M.pages.find((x) => x.id === d.delpage); if (confirm(`Tear off the page “${p?.title}”? Its text is lost from the flipchart (it stays in the transcript if a seat said it).`)) { boardDirty = false; await api(`meetings/${M.id}`, { method: 'PATCH', body: { deletePage: d.delpage } }); } }
+      else if (b.id === 'newPage') { const t = prompt('Subject for the new page:'); if (t?.trim()) { boardDirty = false; await api(`meetings/${M.id}`, { method: 'PATCH', body: { newPage: t.trim() } }); } }
+      else if (b.id === 'saveBoard') { await api(`meetings/${M.id}`, { method: 'PATCH', body: { page: { id: viewPage, text: $('#boardText').value, title: $('#pageTitle')?.value || undefined } } }); boardDirty = false; sigs.side = null; toast('Page saved'); $('#boardText').blur(); }
       else if (b.id === 'discardBoard') { boardDirty = false; sigs.side = null; $('#boardText')?.blur(); renderSide(); }
       else if (b.id === 'addAgenda') { const v = $('#newAgenda').value.trim(); if (v) { await api(`meetings/${M.id}`, { method: 'PATCH', body: { addAgenda: v } }); $('#newAgenda').value = ''; $('#newAgenda').blur(); } }
     } catch (err) { toast(err.message, true); b.disabled = false; }
   };
-  app.oninput = (e) => { if (e.target.id === 'boardText') { boardDirty = true; $('#discardBoard')?.classList.remove('hidden'); } };
+  app.oninput = (e) => { if (e.target.id === 'boardText' || e.target.id === 'pageTitle') { boardDirty = true; $('#discardBoard')?.classList.remove('hidden'); } };
   app.onchange = (e) => {
     const t = e.target;
     if (t.dataset.toggle) { const [key, id] = t.dataset.toggle.split(':'); api(`meetings/${M.id}`, { method: 'PATCH', body: { [key]: { id, done: t.checked } } }).catch((err) => toast(err.message, true)); }
-    if (t.dataset.swap) post(`meetings/${M.id}/seat`, { seatId: t.dataset.swap, provider: t.value }).then(() => toast('Seat switched. Press Retry on its error to try again.')).catch((err) => toast(err.message, true));
+    if (t.id === 'pageSel') {
+      if (boardDirty && !confirm('Discard your unsaved changes to this page?')) { t.value = viewPage; return; }
+      boardDirty = false; viewPage = t.value; sigs.side = null; renderSide();
+    }
+    if (t.dataset.swap) {
+      const s = seatOf(t.dataset.swap);
+      const to = STATE.providers.find((p) => p.id === t.value);
+      if (!s || !to || to.id === s.provider) return;
+      post(`meetings/${M.id}/switch-app`, { seatId: s.id, provider: to.id })
+        .then(() => toast(`Moving ${s.name} to ${provName(to.id)}: collecting a handoff note first`))
+        .catch((err) => { t.value = s.provider; toast(err.message, true); });
+    }
   };
   $('#pane').addEventListener('keydown', (e) => { if (e.target.id === 'newAgenda' && e.key === 'Enter') { e.preventDefault(); $('#addAgenda').click(); } });
 }

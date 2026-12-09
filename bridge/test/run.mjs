@@ -100,6 +100,8 @@ try {
   await page.fill('#chairName', 'Dan');
   await page.fill('#docPaste', 'Chapter one text goes here.');
   await page.click('#addPaste');
+  check('the room works three rounds before checking in, by default', await page.inputValue('#autoRounds') === '3');
+  await page.fill('#autoRounds', '1'); // the checks below count the replies to one round
   await page.screenshot({ path: path.join(tmp, 'home.png'), fullPage: true });
   await page.click('#convene');
   await page.waitForURL(/#\/m\//);
