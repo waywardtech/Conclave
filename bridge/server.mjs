@@ -42,7 +42,11 @@ function log(event, data = {}) {
 const pending = new Map();
 const engine = new Engine({
   store, config,
-  onCall: (c) => log('call', c),
+  onCall(c) {
+    log('call', c);
+    // the app check only proves an app is installed; a turn that finds it signed out marks it not connected until the next check
+    if (!c.ok && / is not signed in on this computer/.test(c.error || '') && health) health[c.provider] = { ...health[c.provider], ok: false, error: c.error };
+  },
   onChange(m) {
     if (pending.has(m.id)) return;
     pending.set(m.id, setTimeout(() => {

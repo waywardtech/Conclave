@@ -79,6 +79,16 @@ export function ensureMeeting(m) {
 export const driftLimit = (m) => Math.max(12, 4 * (m.seats || []).filter((s) => !cannotWork(m, s)).length);
 
 /** The agenda item the room is on, and how long it has been on it (seat messages and minutes). */
+/** Seat messages since the agenda was finished (and since the chair last spoke), or null while items remain. */
+export function afterAgenda(m) {
+  if (!m.agenda?.length || m.agenda.some((a) => !a.done)) return null;
+  let i = m.transcript.length - 1;
+  while (i >= 0 && m.transcript[i].event !== 'agenda-done' && m.transcript[i].from !== 'chair') i--;
+  if (i < 0) return null;
+  i = Math.max(i, (m.wrapFrom || 0) - 1); // Keep going after the room wound down gives it a fresh allowance
+  return { msgs: m.transcript.slice(i + 1).filter((x) => x.kind === 'msg' && x.from !== 'system' && x.from !== 'chair').length, limit: Math.max(6, Math.round(driftLimit(m) / 2)) };
+}
+
 export function agendaNow(m) {
   const i = (m.agenda || []).findIndex((a) => !a.done);
   if (!Array.isArray(m.transcript)) m.transcript = [];
@@ -179,6 +189,10 @@ function context(m, seat) {
       ? `⚠ The room has spent ${now.msgs} messages${now.mins ? ` and ${fmtDur(now.mins * 60000)}` : ''} on this item, past the usual ${now.limit}. Close it in this turn: put its conclusions on the flipchart page, turn what is left into actions with owners, then write [[NEXT]]. If only the chair can decide whether to move on, ask with [[ASK: …]].`
       : '⚠ The room has been on this item a long time. Help close it: no new side topics, and put anything else on the list for later.');
     L.push('');
+  } else if (afterAgenda(m)) {
+    L.push(seat.facilitator
+      ? "Every agenda item is done. Don't open new threads or add refinements: sum up the outcome on the flipchart page, then ask the chair with [[ASK: …]] whether to adjourn."
+      : "Every agenda item is done. Don't open new threads or add refinements: answer only what is put to you, or [[PASS]].", '');
   }
   // who cannot take work, so nobody hands it to them
   const out = m.seats.filter((s) => s.id !== seat.id && !s.removed).map((s) => ({ s, why: cannotWork(m, s) })).filter((x) => x.why);
@@ -702,7 +716,7 @@ export class Engine {
         if ((proposed && !seat.facilitator) || (open.length >= LIST_CAP && !seat.facilitator)) continue;
         proposed++;
         m.list.push({ id: uid('i'), text: t.value, by: seat.id, done: false, ts: Date.now() });
-        if (open.length + 1 === LIST_CAP) this.note(m, `The working list is full at ${LIST_CAP} open items. New ideas stay in the messages until the facilitator merges or closes some.`, { event: 'list-full' });
+        if (open.length + 1 === LIST_CAP && !m.transcript.slice(-40).some((x) => x.event === 'list-full')) this.note(m, `The working list is full at ${LIST_CAP} open items. New ideas stay in the messages until the facilitator merges or closes some.`, { event: 'list-full' });
       }
       else if (t.type === 'ACTION' && t.value) {
         if (m.actions.some((a) => !a.done && sameItem(a.text, t.value))) continue;
@@ -753,9 +767,11 @@ export class Engine {
     if (!cur) return false;
     cur.done = true;
     const nx = m.agenda.find((a) => !a.done);
-    if (nx && newPage) this.flip(m, nx.text, by === 'chair' ? 'chair' : by);
+    // a page the facilitator already opened for the next item is used, not a second one beside it
+    const ready = nx && m.pages.find((p) => sameItem(p.title, nx.text));
+    if (nx && newPage) this.flip(m, ready ? ready.title : nx.text, by === 'chair' ? 'chair' : by);
     agendaNow(m);
-    this.note(m, `Agenda: “${cur.text}” done${by === 'chair' ? ` (moved on by ${m.chair.name})` : ''}.${nx ? ` Next: “${nx.text}”.` : ' All agenda items are done.'}`);
+    this.note(m, `Agenda: “${cur.text}” done${by === 'chair' ? ` (moved on by ${m.chair.name})` : ''}.${nx ? ` Next: “${nx.text}”.` : ' All agenda items are done.'}`, nx ? {} : { event: 'agenda-done' });
     return true;
   }
 
@@ -849,6 +865,8 @@ export class Engine {
       if (!this.available(m).length) return 'nobody';
       const now = agendaNow(m);
       if (now && now.msgs >= 2 * now.limit) return 'drift';
+      const fin = afterAgenda(m);
+      if (fin && fin.msgs >= fin.limit) return 'finished';
       return null;
     };
     while (round < of) {
@@ -879,6 +897,7 @@ export class Engine {
       rounds: `Paused after ${rounds} round${rounds === 1 ? '' : 's'} without you, as set in Settings. Read the work lines, then reply to steer or press Keep going.`,
       nobody: 'Nobody can take a turn: every seat is muted, dismissed or sitting out. Switch a seat to an app that is connected, or bring one back.',
       quiet: 'No seat could take a turn this round. Check the errors on the seats, then press Keep going.',
+      finished: 'Every agenda item is done. Adjourn to write the minutes, or give the room something new.',
       drift: (() => { const now = agendaNow(m); const nx = now && m.agenda[now.n]; return now ? `Still on agenda item ${now.n}, “${now.cur.text}”, after ${now.msgs} messages, more than twice the usual ${now.limit}. ${nx ? `Move on to “${nx.text}”` : 'Close it'}, or stay on it.` : 'The room is waiting for you.'; })(),
     }[reason] || 'The room is waiting for you.';
     m.paused = { reason, text, ts: Date.now() };
@@ -900,6 +919,7 @@ export class Engine {
 
   /** After a "still on this item" pause, the chair carrying on means: stay on it, and count afresh. */
   stayOnItem(m) {
+    if (m.paused?.reason === 'finished') { m.wrapFrom = m.transcript.length; return; }
     if (m.paused?.reason !== 'drift' || !m.itemOn) return;
     m.itemOn.at = m.transcript.length; m.itemOn.ts = Date.now(); m.itemOn.warned = false;
   }

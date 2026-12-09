@@ -966,6 +966,7 @@ function renderNeeds() {
   const el = $('#needs');
   const rows = asks.map((a) => `<div class="need"><span class="grow"><b class="why">Needs your decision</b><b>${esc(nameOf(a.from))}</b> asks: ${esc(a.text)}</span><button class="small primary" data-answer="${a.id}" title="Reply to ${esc(nameOf(a.from))} in the message box">Answer</button><button class="small" data-askdone="${a.id}" title="Close this without answering">Not now</button></div>`);
   if (paused?.reason === 'drift') rows.push(`<div class="need"><span class="grow"><b class="why">Time to move on?</b>${esc(paused.text)}</span><button class="small primary" data-nextitem="1" title="Close this agenda item and start the next">Move on</button><button class="small" data-stayitem="1" title="Stay on this item and keep going">Stay on it</button></div>`);
+  else if (paused?.reason === 'finished') rows.push(`<div class="need"><span class="grow"><b class="why">Agenda done</b>${esc(paused.text)}</span><button class="small primary" data-adjourn="1" title="End the meeting: each seat writes a pickup note and the minutes are saved">Adjourn</button><button class="small" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
   else if (paused) rows.push(`<div class="need"><span class="grow"><b class="why">The room is waiting for you</b>${esc(paused.text)}</span><button class="small primary" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
   el.innerHTML = rows.join('');
   el.classList.toggle('hidden', !rows.length);
@@ -1187,6 +1188,7 @@ function bindRoom() {
       else if (d.role) await openRole(seatOf(d.role));
       else if (d.dismiss) { const s = seatOf(d.dismiss); if (confirm(`Dismiss ${s.name} from the meeting?\n\nThe room gets a notice, and ${s.name} takes no further part: no turns, no votes. (To keep ${s.name} in the room but silent, use Mute instead.) You can readmit them later.`)) { await post(`meetings/${M.id}/dismiss`, { seatId: s.id }); toast(`${s.name} was dismissed`); } }
       else if (d.readmit) { await post(`meetings/${M.id}/readmit`, { seatId: d.readmit }); }
+      else if (d.adjourn) $('#endBtn')?.click();
       else if (d.keepgoing) { b.disabled = true; await post(`meetings/${M.id}/keep-going`); }
       else if (d.askdone) await api(`meetings/${M.id}`, { method: 'PATCH', body: { ask: { id: d.askdone, open: false } } });
       else if (d.nextitem) { b.disabled = true; await api(`meetings/${M.id}`, { method: 'PATCH', body: { nextItem: true } }); await post(`meetings/${M.id}/keep-going`); }

@@ -246,6 +246,14 @@ check('a full working list takes no new items from other seats', !p.list.some((i
 check('the facilitator can still add to a full list', p.list.some((i) => /Facilitator note/.test(i.text)));
 check('[[MERGE]] folds repeats into the first item named', p.list[2].done && p.list[2].mergedInto === p.list[1].id && p.list[3].mergedInto === p.list[1].id && !p.list[1].done && p.transcript.some((x) => x.event === 'merged' && /merged list items 3, 4 into 2/.test(x.text)));
 check('the facilitator is asked to merge when the list is long', /The working list is (full|getting long)[\s\S]*\[\[MERGE: list 4, 9, 12\]\]/.test(calls.find((c) => nameIn(c) === 'Doer')?.prompt || ''));
+// the list filling up again soon after is not announced a second time
+const fullNotes = () => p.transcript.filter((x) => x.event === 'list-full').length;
+p.list.filter((i) => !i.done).slice(0, 2).forEach((i) => { i.done = true; });
+p.transcript.push({ id: 'xf', from: 'system', kind: 'system', text: 'The working list is full', event: 'list-full', ts: Date.now() });
+const before = fullNotes();
+script = (o) => (nameIn(o) === 'Nyx' ? 'Idea. [[PROPOSE: Record a narrator pass for chapter two]]' : nameIn(o) === 'Briar Patch' ? 'Idea. [[PROPOSE: Date-stamp every treaty mention]]' : 'ok [[PASS]]');
+await engine.say(p.id, 'Any more?');
+check('a list that fills up again soon after is not announced twice', p.list.filter((i) => !i.done).length === 25 && fullNotes() === before);
 
 // dismissing a seat hands its open actions back
 engine.dismiss(p.id, patch.id);
@@ -269,6 +277,24 @@ engine.patchMeeting(d.id, { stayItem: true });
 check('Stay on it counts the item afresh', engine.view(d).itemNow.msgs === 0 && !d.paused);
 engine.patchMeeting(d.id, { nextItem: true });
 check('Move on closes the item and turns to a page for the next one', d.agenda[0].done && engine.view(d).itemNow.n === 2 && d.pages.find((x) => x.id === d.page)?.title === 'Second' && /moved on by/.test(d.transcript.at(-1).text));
+
+// once every agenda item is done the room winds down instead of trading refinements
+engine.patchMeeting(d.id, { nextItem: true });
+calls = [];
+const atEnd = d.transcript.length;
+await engine.keepGoing(d.id);
+const afterEnd = d.transcript.slice(atEnd).filter((x) => x.kind === 'msg' && x.from !== 'system').length;
+check('with the agenda done, seats are told to sum up or pass, not open new threads', calls.some((c) => nameIn(c) === 'Fe' && /Every agenda item is done[\s\S]*whether to adjourn/.test(c.prompt)) && calls.some((c) => nameIn(c) === 'Al' && /Every agenda item is done[\s\S]*\[\[PASS\]\]/.test(c.prompt)));
+check('a few messages after the agenda is done the rounds stop and offer Adjourn', d.paused?.reason === 'finished' && /Adjourn/.test(d.paused.text) && afterEnd >= 6 && afterEnd < 12, `${afterEnd}`);
+const again = d.transcript.length;
+await engine.keepGoing(d.id);
+check('Keep going after that gives the room a fresh allowance', d.paused?.reason === 'finished' && d.transcript.slice(again).filter((x) => x.kind === 'msg' && x.from !== 'system').length >= 6);
+
+const g = engine.create({ title: 'Pages', styleId: 'roundtable', agenda: 'Check the art\nList any issues that need to be resolved and how', seats: [{ provider: 'codex', name: 'Fe', role: 'Facilitator', facilitator: true }] });
+g.pages.push({ id: 'early', title: 'Issues and resolutions', text: 'Held: brief 16', ts: Date.now(), by: g.seats[0].id });
+const pagesBefore = g.pages.length;
+engine.patchMeeting(g.id, { nextItem: true });
+check('moving on uses a page already opened for the next item instead of adding a second one', g.pages.length === pagesBefore && g.page === 'early' && /brief 16/.test(g.board));
 
 // ---- asking a talk meeting for written work
 const t = engine.create({ title: 'Talk', styleId: 'roundtable', settings: { floor: 'round', autoRounds: 1 }, seats: [{ provider: 'agy', name: 'Jo', role: 'Historian' }] });

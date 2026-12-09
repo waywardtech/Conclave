@@ -19,7 +19,7 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, Antigravity CLI (talk seats only), plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |
 | Claude Code overhead per call: about 32,400 tokens with the default tool set; about 3,000 in Conclave's talk-turn configuration | Measured live, 6 December 2026, [TESTING.md](TESTING.md) |
-| 259 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
+| 264 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
 | Inspired by Frenemy, by Zakariya Syed of Noble Hacks Academy, and its video "Stop Copy-Pasting Between AIs. Let Them Talk" | [THIRD-PARTY-NOTICES](bridge/THIRD-PARTY-NOTICES.md), README credits |
 | Open source, MIT License | [LICENSE](LICENSE) |
 

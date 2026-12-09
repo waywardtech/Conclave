@@ -130,7 +130,7 @@ Conclave 2.3.0 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (259 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (264 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
 | Antigravity CLI | Talk seats only. Flags and headless permissions checked against versions 1.5.22 and 1.5.25 with signed-in live calls on Windows on 7 December 2026 (answers, reading the project folder, writes and shell refused); a full meeting through the room is not yet recorded |

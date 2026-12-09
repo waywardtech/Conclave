@@ -71,8 +71,14 @@
     seat can write files, the room says why (no project folder, or no seat with building on) and
     how to change it. Seats are told to deliver their part in full in the room, without the usual
     word limit, and log it as an asset.
-- New engine checks (`bridge/test/unit-room.mjs`, 88 checks) cover all of the above; the documented
-  count is now 259 browser and engine checks.
+  - **Ending the agenda.** Once every agenda item is done, seats are told to sum up or pass rather
+    than open new threads. A few replies later the room pauses with **Adjourn** and **Keep going**.
+  - **Smaller fixes from a second run.** Moving to the next agenda item uses a flipchart page the
+    facilitator already opened for it, instead of adding a second one. The "list is full" note
+    appears once, not every time the list refills. An app that a turn finds signed out is marked
+    not connected until the next app check (the check itself only proves the app is installed).
+- New engine checks (`bridge/test/unit-room.mjs`, 93 checks) cover all of the above; the documented
+  count is now 264 browser and engine checks.
 
 ## 2.2.0 (7 December 2026): Antigravity CLI seats
 
