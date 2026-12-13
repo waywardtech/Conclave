@@ -1,4 +1,4 @@
-// Conclave 2 bridge tests. Starts the real bridge with fake claude/codex/gemini apps on a test
+// Edge Conclave Studio bridge tests. Starts the real bridge with fake claude/codex/gemini apps on a test
 // port, then drives the room in Chromium. Usage: node bridge/test/run.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -69,7 +69,7 @@ const server = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
 let serverOut = '';
 server.stdout.on('data', (d) => { serverOut += d; });
 server.stderr.on('data', (d) => { serverOut += d; });
-for (let i = 0; i < 50 && !serverOut.includes('Conclave is running'); i++) await sleep(100);
+for (let i = 0; i < 50 && !serverOut.includes(' is running: '); i++) await sleep(100);
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch();
@@ -202,7 +202,7 @@ try {
   fs.writeFileSync(f, JSON.stringify(old));
   await page.setInputFiles('#importFile', f);
   await page.waitForURL(/#\/m\//);
-  await waitFeed(/Imported from an earlier Conclave meeting/);
+  await waitFeed(/Imported from an earlier meeting/);
   const imp = await getMeeting();
   check('a Conclave 1 export imports with seats mapped to apps', imp.seats.map((s) => s.provider).join(',') === 'codex,gemini' && imp.transcript.length === 3 && imp.list.length === 1);
   server2.kill('SIGTERM');

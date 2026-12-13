@@ -1,6 +1,6 @@
 # Article notes and evidence
 
-For writers and editors preparing a feature about Conclave. Every claim in the README can be traced
+For writers and editors preparing a feature about Edge Conclave Studio (called Conclave until 13 December 2026). Every claim in the README can be traced
 to an entry here. Nothing in this repository is a quotation from the maintainer unless it is marked
 as one; no quotations have been recorded yet. Request interviews and quotes through the maintainer.
 
@@ -18,7 +18,7 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | 33 meeting formats in five groups (8 build, 12 councils, 7 debate, 5 discussion, 1 blank); 12 fast starts | `lib/styles.js`, `lib/styles-more.js` |
 | AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, Antigravity CLI (talk seats only), plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |
-| Claude Code overhead per call: about 32,400 tokens with the default tool set; about 3,000 in Conclave's talk-turn configuration | Measured live, 6 December 2026, [TESTING.md](TESTING.md) |
+| Claude Code overhead per call: about 32,400 tokens with the default tool set; about 3,000 in Conclave Studio's talk-turn configuration | Measured live, 6 December 2026, [TESTING.md](TESTING.md) |
 | 264 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
 | Inspired by Frenemy, by Zakariya Syed of Noble Hacks Academy, and its video "Stop Copy-Pasting Between AIs. Let Them Talk" | [THIRD-PARTY-NOTICES](bridge/THIRD-PARTY-NOTICES.md), README credits |
 | Open source, MIT License | [LICENSE](LICENSE) |

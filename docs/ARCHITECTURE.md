@@ -1,6 +1,6 @@
-# How Conclave works
+# How Edge Conclave Studio works
 
-Conclave is a local web server (the **bridge**) and a browser page (the **room**). The bridge runs the
+Edge Conclave Studio is a local web server (the **bridge**) and a browser page (the **room**). The bridge runs the
 meeting; the room shows it. Each AI seat is one call to that AI's own command-line app per turn.
 
 ```mermaid
@@ -126,7 +126,7 @@ maker.
 - **Meetings:** `<save folder>/meetings/<id>.json`, the complete record, written after changes
   settle (250 ms), atomically, retried while another program holds the file.
 - **Minutes:** `<save folder>/minutes/<date>-<title>-<id>.md`, written on adjourn or on request.
-- **Diagnostics log:** `<config folder>/logs/conclave.log`, one JSON line per call (app, purpose,
+- **Diagnostics log:** `<config folder>/logs/edge-conclave-studio.log`, one JSON line per call (app, purpose,
   time, result, flags, prompt length; never prompt or reply text), rotated at 1 MB.
 - **Browser storage** (per device, a convenience only): the home-screen setup draft, unsent
   messages, and the notification preference.

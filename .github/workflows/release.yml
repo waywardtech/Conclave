@@ -1,6 +1,6 @@
 name: Release
 
-# When a release is published, test the tagged code, build Conclave-<version>.zip and attach it.
+# When a release is published, test the tagged code, build edge-conclave-studio-<version>.zip and attach it.
 on:
   release:
     types: [published]
@@ -25,10 +25,10 @@ jobs:
       - name: Build the download
         run: |
           version="${GITHUB_REF_NAME#v}"
-          git archive --format=zip --prefix=Conclave/ -o "Conclave-${version}.zip" HEAD \
-            Conclave.cmd README.md CHANGELOG.md LICENSE package.json SECURITY.md PRIVACY.md TESTING.md ROADMAP.md \
+          git archive --format=zip --prefix=edge-conclave-studio/ -o "edge-conclave-studio-${version}.zip" HEAD \
+            "Edge Conclave Studio.cmd" README.md CHANGELOG.md LICENSE package.json SECURITY.md PRIVACY.md TESTING.md ROADMAP.md \
             docs bridge lib personas
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" Conclave-*.zip --clobber
+        run: gh release upload "$GITHUB_REF_NAME" edge-conclave-studio-*.zip --clobber

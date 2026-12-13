@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Conclave did not work as expected
+description: Something in Edge Conclave Studio did not work as expected
 labels: [bug]
 body:
   - type: markdown
@@ -16,8 +16,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Conclave version
-      description: Shown in the Conclave window when it starts (for example 2.1.0).
+      label: Edge Conclave Studio version
+      description: Shown in the Edge Conclave Studio window when it starts (for example 2.1.0).
     validations:
       required: true
   - type: textarea
@@ -36,5 +36,5 @@ body:
     id: error
     attributes:
       label: Error text and log lines
-      description: The error on the seat card, and any matching lines from the diagnostics log (logs/conclave.log, which never contains prompts or replies).
+      description: The error on the seat card, and any matching lines from the diagnostics log (logs/edge-conclave-studio.log, which never contains prompts or replies).
       render: text

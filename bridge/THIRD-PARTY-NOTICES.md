@@ -1,6 +1,6 @@
 # Third-party notices
 
-The way Conclave 2 starts command-line AI apps on Windows (reading npm's `.cmd` launchers and starting
+The way Edge Conclave Studio starts command-line AI apps on Windows (reading npm's `.cmd` launchers and starting
 the program behind them, so multi-line prompts never pass through cmd.exe) follows the approach of
 **Frenemy** by Zakariya Syed — https://github.com/noblehacks/frenemy — used under the MIT License:
 
@@ -27,4 +27,4 @@ The pairing QR code is drawn by **qrcode-generator** by Kazuhiko Arase
 (`public/vendor/qrcode.js`, https://github.com/kazuhikoarase/qrcode-generator), MIT License,
 Copyright (c) 2009 Kazuhiko Arase. "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
 
-Conclave is not affiliated with Anthropic, OpenAI, Google or Apple. Product names belong to their owners.
+Edge Conclave Studio is not affiliated with Anthropic, OpenAI, Google or Apple. Product names belong to their owners.

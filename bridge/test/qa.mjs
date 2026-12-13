@@ -171,14 +171,14 @@ if (hasGit) {
 }
 
 // the diagnostics log records calls but never prompts or replies
-const logFile = fs.readdirSync(path.join(path.dirname(A.cfg), 'logs')).length ? path.join(path.dirname(A.cfg), 'logs', 'conclave.log') : null;
+const logFile = fs.readdirSync(path.join(path.dirname(A.cfg), 'logs')).length ? path.join(path.dirname(A.cfg), 'logs', 'edge-conclave-studio.log') : null;
 const logText = logFile ? fs.readFileSync(logFile, 'utf8') : '';
 check('the diagnostics log records each call', /"event":"call"/.test(logText) && /"provider":"claude"/.test(logText));
 check('the diagnostics log holds no prompts or replies', logText.length > 0 && !/CONCLAVE MEETING BRIEFING|here: my take/.test(logText));
 
 // a second launch opens the running room instead of failing
 const second = spawnSync(process.execPath, [path.join(here, '..', 'server.mjs')], { env: A.env, encoding: 'utf8', timeout: 15000 });
-check('starting Conclave twice opens the one already running', second.status === 0 && /already running/.test(second.stdout), (second.stdout + second.stderr).trim().slice(0, 100));
+check('starting Edge Conclave Studio twice opens the one already running', second.status === 0 && /already running/.test(second.stdout), (second.stdout + second.stderr).trim().slice(0, 100));
 
 // ---------------------------------------------------------------- seats that keep failing sit out
 const B = startServer('b', { FAKE_FAIL_KIND: 'codex' });
@@ -357,8 +357,8 @@ const running = () => spawnSync('pgrep', ['-f', 'fake-ai.mjs'], { encoding: 'utf
 const n0 = running();
 C.proc.kill('SIGHUP'); // what Windows sends when the console window is closed
 await sleep(2500);
-check('closing Conclave stops the AI apps it was running', n0 >= 1 && running() === 0, `${n0} before, ${running()} after`);
-check('closing Conclave saves the meeting first', JSON.parse(fs.readFileSync(path.join(C.data, 'meetings', `${cm.id}.json`), 'utf8')).transcript.some((x) => /HANGTEST/.test(x.text)));
+check('closing Edge Conclave Studio stops the AI apps it was running', n0 >= 1 && running() === 0, `${n0} before, ${running()} after`);
+check('closing Edge Conclave Studio saves the meeting first', JSON.parse(fs.readFileSync(path.join(C.data, 'meetings', `${cm.id}.json`), 'utf8')).transcript.some((x) => /HANGTEST/.test(x.text)));
 
 B.proc.kill('SIGTERM');
 A.proc.kill('SIGTERM');

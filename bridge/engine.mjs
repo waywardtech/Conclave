@@ -464,7 +464,7 @@ export class Engine {
   async git(m, ...args) {
     const bin = resolveBin('git');
     if (!bin) return { code: 127, stdout: '', stderr: 'git was not found' };
-    return runCli({ bin, args: ['-c', 'user.name=Conclave', '-c', 'user.email=conclave@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.quotepath=false', ...args], cwd: m.workspace, timeoutMs: 120000 });
+    return runCli({ bin, args: ['-c', 'user.name=Edge Conclave Studio', '-c', 'user.email=conclave@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.quotepath=false', ...args], cwd: m.workspace, timeoutMs: 120000 });
   }
 
   /** Commit the project folder after a build turn (only if it is a git repository). Resolves {sha, files} or null. */
@@ -502,7 +502,7 @@ export class Engine {
 
   /** Import a Conclave 1 export (.conclave.json) or a Conclave 2 meeting file. */
   importMeeting(data) {
-    if (!data || !Array.isArray(data.seats) || !Array.isArray(data.transcript)) throw Object.assign(new Error('This is not a Conclave meeting file'), { status: 400 });
+    if (!data || !Array.isArray(data.seats) || !Array.isArray(data.transcript)) throw Object.assign(new Error('This is not an Edge Conclave Studio or Conclave meeting file'), { status: 400 });
     const site2provider = { chatgpt: 'codex', claude: 'claude', gemini: 'gemini', antigravity: 'agy', demo: 'demo' };
     const map = {};
     const seats = data.seats.filter((s) => !s.removed).map((s) => {
@@ -536,7 +536,7 @@ export class Engine {
     ensureMeeting(m);
     m.asks = [];
     this.meetings.set(m.id, m);
-    this.note(m, `Imported from an earlier Conclave meeting with ${transcript.length} messages. Press Resume to continue where it left off.`);
+    this.note(m, `Imported from an earlier meeting with ${transcript.length} messages. Press Resume to continue where it left off.`);
     return m;
   }
 
