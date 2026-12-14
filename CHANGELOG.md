@@ -4,7 +4,7 @@
 
 Nothing yet.
 
-## 2.3.0 (8 December 2026): a room that keeps working
+## 2.3.0 (14 December 2026): a room that keeps working
 
 - **Conclave is now Edge Conclave Studio,** part of The Far Edge's Edge suite of tools. The room,
   lobby, home-screen app, launcher (`Edge Conclave Studio.cmd`), release ZIP
