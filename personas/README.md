@@ -7,5 +7,5 @@ One image per persona, named after the persona id in lib/personas.js:
 - charlie.jpg
 - briar.jpg
 
-If a file is missing, Conclave shows the persona's initials instead, so nothing breaks.
+If a file is missing, Edge Conclave Studio shows the persona's initials instead, so nothing breaks.
 Square images work best. Keep each file under about 150 KB.

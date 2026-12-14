@@ -1,4 +1,4 @@
-// Conclave 2: hackathon build teams, project folder on this PC, councils with supermajority
+// Edge Conclave Studio: hackathon build teams, project folder on this PC, councils with supermajority
 // votes, blank start, and the lobby. Fake claude/codex/gemini apps; no accounts needed.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -40,7 +40,7 @@ const server = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
 let out = '';
 server.stdout.on('data', (d) => { out += d; });
 server.stderr.on('data', (d) => { out += d; });
-for (let i = 0; i < 50 && !out.includes('Conclave is running'); i++) await sleep(100);
+for (let i = 0; i < 50 && !out.includes(' is running: '); i++) await sleep(100);
 const api = async (p, body, method = body ? 'POST' : 'GET') => (await fetch(`${BASE}/api/${p}`, { method, headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: body ? JSON.stringify(body) : undefined })).json();
 const waitFor = async (fn, ms = 40000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(250); } return null; };
 const idle = (id) => waitFor(async () => { const m = await api(`meetings/${id}`); return !m.seats.some((s) => s.status === 'thinking') ? (await sleep(500), !(await api(`meetings/${id}`)).seats.some((s) => s.status === 'thinking') && m) : null; });

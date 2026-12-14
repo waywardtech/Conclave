@@ -1,6 +1,6 @@
-# Conclave 2: the bridge
+# Edge Conclave Studio: the bridge
 
-Conclave 2 runs your panel without browser tabs. Each AI takes its seat through its own
+Edge Conclave Studio runs your panel without browser tabs. Each AI takes its seat through its own
 **command-line app**, signed in with the subscription you already pay for. There are no API keys,
 no chat pages to scrape, and no tabs to throttle or stall. Each turn is one call to the app. It
 returns an answer or a clear error, and it never hangs: every call has a time limit.
@@ -29,13 +29,13 @@ You can seat the same app more than once, for example two Claude seats with diff
    ```
    For an Antigravity seat, install Google's Antigravity CLI (it is not an npm package; it puts an
    `agy` command on your PATH) and run `agy` once to sign in.
-4. Optional: install **Google Drive for desktop**. Conclave finds your `My Drive` folder and saves
+4. Optional: install **Google Drive for desktop**. Conclave Studio finds your `My Drive` folder and saves
    meetings to `My Drive\Conclave`, so Drive backs them up and syncs them. You can choose any other
    folder on the home screen.
 
 ## Start it
 
-Double-click **`Conclave.cmd`** in the repository folder. The room opens at http://localhost:4317.
+Double-click **`Edge Conclave Studio.cmd`** in the repository folder. The room opens at http://localhost:4317.
 Keep the black window open while you meet; close it to stop.
 
 From a terminal, `node bridge/server.mjs --open` does the same thing.
@@ -120,7 +120,7 @@ start it as a git repository.
     URL fetches and MCP tools. It can still use its own web search.
   - Nothing outside the folder is touched.
 - **Materials:** **Add files from this PC…** copies files into `<project>/materials` so every seat can open them.
-- **Checkpoints:** if the folder is a git repository, Conclave commits a checkpoint after every build turn, so any change can be undone.
+- **Checkpoints:** if the folder is a git repository, Conclave Studio commits a checkpoint after every build turn, so any change can be undone.
 - **Time limit:** build turns have their own limit, 20 minutes by default.
 
 ## Lobby
@@ -147,7 +147,7 @@ iPhone. The AI apps and your files stay on the PC; the device is the screen.
    **Private** networks.
 2. Scan the QR code with the iPad or iPhone **Camera** and open the link. That pairs the device. Only
    paired devices can connect, and **Unpair all devices** locks them all out again.
-3. In Safari tap **Share → Add to Home Screen**. Conclave then opens full screen with its own icon.
+3. In Safari tap **Share → Add to Home Screen**. Conclave Studio then opens full screen with its own icon.
 
 **On iPhone:**
 - A tab bar switches between **Chat**, **Seats** and **Board**.
@@ -190,8 +190,8 @@ turn it on in a café or on hotel Wi-Fi.
 - **Time limit:** the default is 240 seconds per turn, and you can change it on the home screen.
   When the limit is reached, the app and everything it started are stopped.
 - **Closing the window** (or Ctrl+C) stops any AI app still working and saves every meeting first.
-  Starting Conclave when it is already running just opens the room.
-- **Diagnostics log:** `%APPDATA%\Conclave\logs\conclave.log` records each call's app, time and
+  Starting Conclave Studio when it is already running just opens the room.
+- **Diagnostics log:** `%APPDATA%\Conclave\logs\edge-conclave-studio.log` records each call's app, time and
   result (never the prompts or replies). The Save folder card links to it.
 - **Security:**
   - The bridge listens only on `127.0.0.1`.

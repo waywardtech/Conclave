@@ -1,8 +1,8 @@
 # Troubleshooting
 
-Each entry is a failure that has been observed, either with the real apps or in Conclave's own
+Each entry is a failure that has been observed, either with the real apps or in Edge Conclave Studio's own
 tests, with the cause and the fix. Most likely first. The diagnostics log
-(`%APPDATA%\Conclave\logs\conclave.log`, linked from the Save folder card) records each call's app,
+(`%APPDATA%\Conclave\logs\edge-conclave-studio.log`, linked from the Save folder card) records each call's app,
 purpose, time and result, which is usually enough to tell which of these you have hit.
 
 ---
@@ -24,7 +24,7 @@ exit. Then press **Test** next to the app on the home screen, and **Retry** on t
 
 ## A seat is "sitting out after failed turns"
 
-**Cause.** Its turn failed twice in a row, or its app could not be found. Conclave stops calling it
+**Cause.** Its turn failed twice in a row, or its app could not be found. Conclave Studio stops calling it
 in rounds and votes so the room does not fill with the same error.
 
 **Fix.** Fix the underlying error (usually one of the entries here), then press **Retry** or
@@ -44,8 +44,8 @@ shortens replies.
 
 ## An app "was not found"
 
-**Cause.** It is not installed, or it is installed somewhere Conclave does not search. On Windows
-Conclave looks on `PATH`, in `%APPDATA%\npm` and in `%USERPROFILE%\.local\bin`.
+**Cause.** It is not installed, or it is installed somewhere Conclave Studio does not search. On Windows
+Conclave Studio looks on `PATH`, in `%APPDATA%\npm` and in `%USERPROFILE%\.local\bin`.
 
 **Fix.** Install it with the command shown on the home screen. If it lives elsewhere, set its full
 path in `%APPDATA%\Conclave\config.json`:
@@ -65,9 +65,9 @@ path in `%APPDATA%\Conclave\config.json`:
 
 ---
 
-## Double-clicking Conclave.cmd says it is "already running"
+## Double-clicking Edge Conclave Studio.cmd says it is "already running"
 
-That is expected: Conclave opens the room that is already running instead of starting a second
+That is expected: Conclave Studio opens the room that is already running instead of starting a second
 copy. If the message instead says the port is used by another program, close that program, or set
 `"port"` in `config.json`.
 
@@ -76,12 +76,12 @@ copy. If the message instead says the port is used by another program, close tha
 ## "Could not save to …" in the room's status bar
 
 **Cause.** The save folder is unavailable: Google Drive for desktop is offline or signed out, the
-drive letter changed, or another program held the file. Conclave retries a briefly locked file
+drive letter changed, or another program held the file. Conclave Studio retries a briefly locked file
 automatically and tries again every few seconds after any failure, so nothing is lost while the
 bridge keeps running.
 
 **Fix.** Bring Google Drive back online, or choose another folder with **Change…** on the home
-screen. Conclave writes every meeting to the new folder at once.
+screen. Conclave Studio writes every meeting to the new folder at once.
 
 ---
 
@@ -102,23 +102,23 @@ screen. Conclave writes every meeting to the new folder at once.
 **Symptom.** One failed turn mentioning `unknown option` or `unexpected argument`, after which the
 seat works.
 
-**Cause.** That app version predates a flag Conclave uses (for example Claude Code's `--tools`).
-Conclave retries with long-standing flags and keeps using them until it restarts. Turns may be
+**Cause.** That app version predates a flag Conclave Studio uses (for example Claude Code's `--tools`).
+Conclave Studio retries with long-standing flags and keeps using them until it restarts. Turns may be
 larger than usual. Updating the app (`npm install -g <package>`) restores the lighter configuration.
 
 ---
 
 ## Undo says it "could not undo it cleanly"
 
-**Cause.** Later changes touched the same lines, so `git revert` would conflict. Conclave aborts the
+**Cause.** Later changes touched the same lines, so `git revert` would conflict. Conclave Studio aborts the
 revert and leaves the folder exactly as it was.
 
 **Fix.** Undo the later build turns first (newest first), or resolve it in git yourself.
 
 ---
 
-## The room shows "Reconnecting to Conclave…"
+## The room shows "Reconnecting to Conclave Studio…"
 
-The page lost its connection to the bridge: the Conclave window was closed, the PC went to sleep, or
+The page lost its connection to the bridge: the Conclave Studio window was closed, the PC went to sleep, or
 the network dropped. It reconnects on its own when the bridge is back. Turns that were running when
 the bridge closed were stopped, and the meeting was saved first.

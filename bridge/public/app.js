@@ -1,4 +1,4 @@
-// Conclave 2 room. A thin page: the bridge runs the meeting and streams its state here.
+// Edge Conclave Studio room. A thin page: the bridge runs the meeting and streams its state here.
 // The room only re-renders what changed, so text you are selecting, a menu you have open or a
 // field you are typing in is never swept away by a seat finishing its turn.
 import { renderMarkdown, escapeHtml as esc } from '/lib/markdown.js';
@@ -135,7 +135,7 @@ function pickPath({ mode = 'folder', title, start } = {}) {
     $('#fsNew').onclick = async () => {
       const name = prompt('New folder name:', 'New project');
       if (!name) return;
-      const git = confirm('Track changes in this folder with git? Conclave then saves a checkpoint after every build turn, so any change can be undone. (Needs git installed.)');
+      const git = confirm('Track changes in this folder with git? Conclave Studio then saves a checkpoint after every build turn, so any change can be undone. (Needs git installed.)');
       try {
         const r = await post('fs', { op: 'mkdir', path: cur, name, git });
         toast(r.git ? 'Folder created with git checkpoints' : r.gitMissing ? 'Folder created. git was not found, so build turns will not be checkpointed.' : 'Folder created', r.gitMissing);
@@ -251,7 +251,7 @@ function healthCard() {
 
 async function renderHome() {
   topExtra.innerHTML = '';
-  document.title = 'Conclave';
+  document.title = 'Edge Conclave Studio';
   if (!STATE) await loadState();
   if (!draft.chair.name) draft.chair.name = STATE.config.chairName || '';
   if (!draft.seats.length) draft.seats = ['claude', 'codex', 'gemini'].map((p) => seatFromProvider(p));
@@ -377,7 +377,7 @@ async function renderHome() {
           <a href="#/m/${m.id}"><button class="small">Open</button></a>
           <a href="/api/meetings/${m.id}/export" download><button class="small" aria-label="Export as a .conclave.json file" title="Export .conclave.json">⤓</button></a>
           <button class="small danger" data-delm="${m.id}" aria-label="Delete this meeting">✕</button></li>`).join('') || '<li class="muted">No meetings yet.</li>'}</ul>
-        <label>Import a meeting (.conclave.json from Conclave 1 or 2, or minutes .md with its pickups .json)<input type="file" id="importFile" multiple accept=".json,.md"></label>
+        <label>Import a meeting (.conclave.json from Edge Conclave Studio or Conclave 1 and 2, or minutes .md with its pickups .json)<input type="file" id="importFile" multiple accept=".json,.md"></label>
       </div>
     </div>
   </div>`;
@@ -553,7 +553,7 @@ async function openRoom(id) {
   <div class="room" data-pane="chat">
     <section class="seats" id="seats" aria-label="Seats"></section>
     <section class="main" aria-label="Conversation">
-      <div class="conn hidden" id="conn" role="alert">Reconnecting to Conclave… is its window still open on the PC?</div>
+      <div class="conn hidden" id="conn" role="alert">Reconnecting to Conclave Studio… is its window still open on the PC?</div>
       <div class="statusbar" id="statusbar"></div>
       <div class="feedwrap">
         <div id="feed" role="log" aria-live="polite"></div>
@@ -782,7 +782,7 @@ function renderFeed() {
 
 function updateTitle() {
   if (!M) return;
-  document.title = `${unread ? `(${unread}) ` : ''}${M.title} · Conclave`;
+  document.title = `${unread ? `(${unread}) ` : ''}${M.title} · Conclave Studio`;
 }
 
 function notify(replies) {
@@ -1171,7 +1171,7 @@ function bindRoom() {
       else if (d.mute) await post(`meetings/${M.id}/seat`, { seatId: d.mute, muted: !seatOf(d.mute).muted });
       else if (d.unbench) await post(`meetings/${M.id}/seat`, { seatId: d.unbench, benched: false });
       else if (d.retry) await post(`meetings/${M.id}/retry`, { msgId: d.retry });
-      else if (d.revert) { if (confirm('Undo this turn\'s file changes? Conclave makes a new checkpoint that reverses them; nothing is lost from the history.')) { b.disabled = true; await post(`meetings/${M.id}/revert`, { msgId: d.revert }); toast('Changes undone'); } }
+      else if (d.revert) { if (confirm('Undo this turn\'s file changes? Conclave Studio makes a new checkpoint that reverses them; nothing is lost from the history.')) { b.disabled = true; await post(`meetings/${M.id}/revert`, { msgId: d.revert }); toast('Changes undone'); } }
       else if (d.addseat) await openAddSeat();
       else if (d.more) { expanded.has(d.more) ? expanded.delete(d.more) : expanded.add(d.more); renderFeed(); }
       else if (d.read) { stopReading(); enqueueRead(d.read); }
@@ -1240,7 +1240,7 @@ async function route() {
   const m = location.hash.match(/^#\/m\/(.+)$/);
   if (m) return openRoom(decodeURIComponent(m[1]));
   es?.close(); es = null; M = null;
-  await loadState().catch((e) => { app.innerHTML = `<div class="card" style="margin:20px">Cannot reach the Conclave bridge: ${esc(e.message)}</div>`; });
+  await loadState().catch((e) => { app.innerHTML = `<div class="card" style="margin:20px">Cannot reach Edge Conclave Studio on the PC: ${esc(e.message)}</div>`; });
   if (STATE) renderHome();
   if (STATE && !STATE.health) setTimeout(async () => { const s = await loadState().catch(() => null); if (s?.health && !location.hash.startsWith('#/m/')) { readDraft(); renderHome(); } }, 2500);
 }

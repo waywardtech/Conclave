@@ -1,7 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Nothing yet.
+
 ## 2.3.0 (8 December 2026): a room that keeps working
 
+- **Conclave is now Edge Conclave Studio,** part of The Far Edge's Edge suite of tools. The room,
+  lobby, home-screen app, launcher (`Edge Conclave Studio.cmd`), release ZIP
+  (`edge-conclave-studio-<version>.zip`), package and diagnostics log (`edge-conclave-studio.log`)
+  use the new name. Settings (`CONCLAVE_*`), the data folder, the save folder and `.conclave.json`
+  files keep their names, so existing meetings, pairings and scripts carry on working.
 - **Switch a seat's AI app at any time.** Every seat card has an app picker. Apps that are not
   connected (not installed or not signed in) are shown greyed out and cannot be picked; the status
   bar names them, with how to connect each one, and **Check again** re-tests them. A moved seat keeps

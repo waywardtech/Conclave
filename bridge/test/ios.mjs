@@ -31,7 +31,7 @@ const server = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
 let out = '';
 server.stdout.on('data', (d) => { out += d; });
 server.stderr.on('data', (d) => { out += d; });
-for (let i = 0; i < 50 && !out.includes('Conclave is running'); i++) await sleep(100);
+for (let i = 0; i < 50 && !out.includes(' is running: '); i++) await sleep(100);
 
 // raw request to the network listener with any Host header
 const raw = (pathname, { host = `${LAN}:${RPORT}`, method = 'GET', cookie, headers = {}, body } = {}) => new Promise((resolve) => {

@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Conclave has no npm dependencies; keep the workflow actions current.
+  # Edge Conclave Studio has no npm dependencies; keep the workflow actions current.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

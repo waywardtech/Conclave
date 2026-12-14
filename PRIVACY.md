@@ -1,6 +1,6 @@
 # Privacy
 
-Conclave has no server, no account, no telemetry and no analytics. It never sends anything to its
+Edge Conclave Studio has no server, no account, no telemetry and no analytics. It never sends anything to its
 authors.
 
 ## What leaves your computer
@@ -39,4 +39,4 @@ Both are off by default.
 ## Voices
 
 Read-aloud uses the browser's built-in speech voices. Some systems use online voices; that is the
-browser's behaviour, not Conclave's.
+browser's behaviour, not Conclave Studio's.

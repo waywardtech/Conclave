@@ -1,6 +1,6 @@
 # Security
 
-Conclave is a personal tool that runs on your own computer. It has no server component, account
+Edge Conclave Studio is a personal tool that runs on your own computer. It has no server component, account
 system or cloud service of its own. No warranty or security certification is implied.
 
 ## Reporting a vulnerability
@@ -26,7 +26,7 @@ PC and let seats build in project folders.
 - Talk turns run read-only (see the table in [ARCHITECTURE.md](docs/ARCHITECTURE.md#file-access-by-turn)).
 - Build turns may create and edit files in the chosen project folder. They cannot run shell
   commands: Claude Code has no shell tool, Codex runs in its `workspace-write` sandbox, and headless
-  Gemini refuses commands that need approval. Each app enforces its own boundary; Conclave chooses
+  Gemini refuses commands that need approval. Each app enforces its own boundary; Conclave Studio chooses
   the most restrictive settings the apps offer.
 - Use a git project folder for build work: every build turn becomes a checkpoint you can undo.
 - Prompts reach the AI apps on stdin, never on a command line, so they are not visible to other
