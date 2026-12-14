@@ -1,4 +1,4 @@
-// The AI apps Conclave can seat. Each provider turns one prompt into one answer by running the
+// The AI apps Edge Conclave Studio can seat. Each provider turns one prompt into one answer by running the
 // app's official command-line program, signed in with your own subscription. No API keys, no browser.
 //
 // What a seat may do with files is set per turn by `files`:
@@ -45,7 +45,7 @@ export function explain(p, msg = '') {
 }
 
 // A line added to Claude Code's own instructions so a talk turn reads as a meeting, not a coding task.
-const CLAUDE_MEETING = 'In this session you are a participant in a multi-party meeting relayed by an app called Conclave, not a coding assistant. Follow the meeting briefing and instructions in the user message exactly.';
+const CLAUDE_MEETING = 'In this session you are a participant in a multi-party meeting relayed by an app called Edge Conclave Studio, not a coding assistant. Follow the meeting briefing and instructions in the user message exactly.';
 const CLAUDE_TOOLS = { none: '', read: 'Read,Glob,Grep', write: 'Read,Edit,Write,Glob,Grep' };
 
 export const PROVIDERS = {
@@ -223,6 +223,6 @@ export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, con
 
 /** A tiny real prompt, to check an app is signed in and answering. Costs a few tokens. */
 export async function testProvider(provider, config = {}) {
-  const r = await ask({ provider, prompt: 'This is a connection test from Conclave. Reply with exactly the word OK and nothing else.', cwd: path.join(os.tmpdir(), 'conclave-work', provider), timeoutMs: 120000, config });
+  const r = await ask({ provider, prompt: 'This is a connection test from Edge Conclave Studio. Reply with exactly the word OK and nothing else.', cwd: path.join(os.tmpdir(), 'conclave-work', provider), timeoutMs: 120000, config });
   return r.ok ? { ok: true, ms: r.ms, reply: r.text.slice(0, 80) } : { ok: false, ms: r.ms, kind: r.kind, error: r.error };
 }

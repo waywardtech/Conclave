@@ -19,4 +19,7 @@ For people and AI coding agents working on this repository.
   never enter the repository.
 - **Keep Conclave 1 frozen:** its code lives on the `conclave-1` branch and tag `v1.12.2`; do not
   change them.
+- **Follow The Far Edge naming and document standards.** The product is Edge Conclave Studio on
+  first mention and Conclave Studio after that, never "Studio" alone. Internal identifiers
+  (`CONCLAVE_*`, the data folder, `.conclave.json`) keep "conclave" for compatibility.
 - Write in plain language. Interface text says what happened and what to do next.

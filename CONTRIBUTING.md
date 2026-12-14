@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Conclave is small on purpose: plain JavaScript, no build step, no runtime
+Thank you for helping. Edge Conclave Studio is small on purpose: plain JavaScript, no build step, no runtime
 dependencies. Contributions that keep it that way are the easiest to accept.
 
 ## Set up

@@ -5,7 +5,7 @@ Plans, not promises. Each item ships only with tests and an honest entry in [TES
 ## Now: validation (2.1.x)
 
 - Record a signed-in Codex and Gemini CLI meeting, and fix anything the live output reveals.
-- Record a full Windows session from `Conclave.cmd`: launcher, `.cmd` apps, firewall prompt, Google
+- Record a full Windows session from `Edge Conclave Studio.cmd`: launcher, `.cmd` apps, firewall prompt, Google
   Drive save folder, shutdown.
 - Record a physical iPhone and iPad session over the home network, including Dynamic Type.
 - Run a real multi-hour game jam with the Game Jam fast start and publish its minutes and lessons.
@@ -22,7 +22,7 @@ Plans, not promises. Each item ships only with tests and an honest entry in [TES
 ## Later
 
 - More AI apps, where they offer a signed-in, headless command-line mode.
-- macOS and Linux launchers alongside `Conclave.cmd` (the bridge already runs there).
+- macOS and Linux launchers alongside `Edge Conclave Studio.cmd` (the bridge already runs there).
 - Optional HTTPS for the home-network listeners, so iOS features that need a secure page
   (clipboard, notifications) work on paired devices.
 - Shared meetings between two chairs on the same network.

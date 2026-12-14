@@ -1,4 +1,4 @@
-// Conclave 2: hackathon build teams, project folder on this PC, councils with supermajority
+// Edge Conclave Studio: hackathon build teams, project folder on this PC, councils with supermajority
 // votes, blank start, and the lobby. Fake claude/codex/gemini apps; no accounts needed.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -40,7 +40,7 @@ const server = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
 let out = '';
 server.stdout.on('data', (d) => { out += d; });
 server.stderr.on('data', (d) => { out += d; });
-for (let i = 0; i < 50 && !out.includes('Conclave is running'); i++) await sleep(100);
+for (let i = 0; i < 50 && !out.includes(' is running: '); i++) await sleep(100);
 const api = async (p, body, method = body ? 'POST' : 'GET') => (await fetch(`${BASE}/api/${p}`, { method, headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: body ? JSON.stringify(body) : undefined })).json();
 const waitFor = async (fn, ms = 40000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(250); } return null; };
 const idle = (id) => waitFor(async () => { const m = await api(`meetings/${id}`); return !m.seats.some((s) => s.status === 'thinking') ? (await sleep(500), !(await api(`meetings/${id}`)).seats.some((s) => s.status === 'thinking') && m) : null; });
@@ -90,6 +90,7 @@ try {
   await page.click('#fsOk');
   check('local files are listed as materials', (await page.$$eval('#docList .doc-item', (els) => els.length)) === 2);
   await page.fill('#chairName', 'Dan');
+  await page.fill('#autoRounds', '1'); // these checks count one round of replies
   await page.click('#convene');
   await page.waitForURL(/#\/m\//);
   const id = page.url().split('/m/')[1];
@@ -172,6 +173,7 @@ try {
   check('blank starts empty with one seat', (await page.inputValue('#title')) === '' && (await page.$$('.seat-edit')).length === 1 && (await page.inputValue('#agenda')) === '');
   await page.fill('#title', 'Blank room test');
   await page.fill('#extraRules', 'Every turn ends with one recommendation.');
+  await page.fill('#autoRounds', '1'); // these checks count one round of replies
   await page.click('#convene');
   await page.waitForURL(/#\/m\//);
   const bid = page.url().split('/m/')[1];

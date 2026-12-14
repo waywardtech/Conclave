@@ -1,6 +1,6 @@
-<p align="center"><img src="bridge/public/icons/icon-192.png" width="96" alt="Conclave icon: six seats around a table"></p>
+<p align="center"><img src="bridge/public/icons/icon-192.png" width="96" alt="Edge Conclave Studio icon: six seats around a table"></p>
 
-<h1 align="center">Conclave</h1>
+<h1 align="center">Edge Conclave Studio</h1>
 
 <p align="center"><b>Chair a meeting of AIs.</b><br>
 Claude, ChatGPT and Gemini take their seats at one table, argue, vote, and build the thing,<br>
@@ -16,7 +16,7 @@ on your own computer, through the subscriptions you already pay for.</p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-<img src="https://img.shields.io/badge/version-2.2.0-6e5ce6" alt="Version 2.2.0">
+<img src="https://img.shields.io/badge/version-2.3.0-6e5ce6" alt="Version 2.3.0">
 <img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
 </p>
@@ -32,11 +32,20 @@ Most people who use AI seriously already keep three tabs open: one for Claude, o
 for Gemini. They ask the same question three times, paste the best answer from one into the next,
 and act as a human switchboard between machines that never hear each other.
 
-Conclave removes the switchboard. You take the chair; the AIs take the seats. Each seat has a name, a
+Edge Conclave Studio removes the switchboard. You take the chair; the AIs take the seats. Each seat has a name, a
 role, a persona and a brief. When you speak, the room answers in the order the meeting's rules say
 it should. A Story Editor disagrees with a Market Reader. A Systems Programmer answers the Game
-Designer's question before you have finished reading it. A facilitator keeps the whiteboard, and
-anyone can move a motion that the table then votes on, openly or by secret ballot.
+Designer's question before you have finished reading it. A facilitator runs the room for you: it
+keeps a flipchart with a page per subject, chases the action list, and knows which files exist, who
+changed them and what state they are in. Anyone can move a motion that the table then votes on,
+openly or by secret ballot.
+
+The room is built to keep working while you watch over its shoulder. Each seat shows what it just
+did, what it is doing and what it will do next. After you speak, the room works for as many rounds
+as you choose, and stops sooner when a seat needs a decision only you can make, saying exactly what
+and why. You can move any seat to another AI app mid-meeting (it carries a handoff note across),
+change roles or swap sides, mute a seat or dismiss it from the room, and pick from 30 stock personas,
+each with its own sigil, from Socrates and Elizabeth I to Sherlock Holmes and the Devil's Advocate.
 
 The formats are borrowed from the rooms people already know how to run:
 
@@ -53,10 +62,10 @@ There are 33 formats in all, and 12 one-click fast starts.
 
 ## How it works, in one paragraph
 
-Conclave is a small program that runs on your PC and serves the meeting room to your browser, your
+Conclave Studio is a small program that runs on your PC and serves the meeting room to your browser, your
 iPad or your iPhone. It does not scrape chat websites and it needs no API keys. Each AI joins
 through its maker's own command-line app (**Claude Code**, **Codex** with your ChatGPT plan,
-**Gemini CLI**, and Google's **Antigravity CLI**), signed in with your own account. Every turn is a single call: Conclave hands the app
+**Gemini CLI**, and Google's **Antigravity CLI**), signed in with your own account. Every turn is a single call: Conclave Studio hands the app
 the meeting's briefing, the conversation so far and what is being asked now, and gets back one
 answer or one clear error. Nothing waits on a browser tab, so nothing stalls. The full design, and
 the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
@@ -99,29 +108,29 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
    sign in. Antigravity seats talk and read the project folder but do not build (see the
    [Guide](bridge/README.md)).
 3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it,
-   and double-click **`Conclave.cmd`**. The room opens at http://localhost:4317.
+   and double-click **`Edge Conclave Studio.cmd`**. The room opens at http://localhost:4317.
 4. On the home screen, press **Test** next to each app to confirm it is signed in.
 
-You do not need every app: Conclave seats whichever ones it finds, and a built-in **Demo** seat
+You do not need every app: Conclave Studio seats whichever ones it finds, and a built-in **Demo** seat
 lets you try the room with no AI at all. The [Guide](bridge/README.md) covers every control, the
 formats, build seats, the lobby, iPad and iPhone pairing, and the settings file.
 
 ## What it costs to run
 
-Conclave is free and open source. The AI turns use your existing subscriptions, so they count
-toward each plan's usage limits. Conclave keeps turns small: Claude Code is given only the tools a
+Conclave Studio is free and open source. The AI turns use your existing subscriptions, so they count
+toward each plan's usage limits. Conclave Studio keeps turns small: Claude Code is given only the tools a
 turn needs. Measured on 6 December 2026, a one-word reply cost about 32,400 tokens of overhead with
-Claude Code's default tool set and about 3,000 with Conclave's talk-turn configuration. Long
+Claude Code's default tool set and about 3,000 with Conclave Studio's talk-turn configuration. Long
 documents are excerpted when seats can open the full file themselves. Details are in
 [How it works](docs/ARCHITECTURE.md#keeping-turns-small).
 
 ## Where it stands
 
-Conclave 2.2.0 is a working release with an honest test record.
+Edge Conclave Studio 2.3.0 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume | Covered by automated tests (170 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (264 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
 | Antigravity CLI | Talk seats only. Flags and headless permissions checked against versions 1.5.22 and 1.5.25 with signed-in live calls on Windows on 7 December 2026 (answers, reading the project folder, writes and shell refused); a full meeting through the room is not yet recorded |
@@ -133,19 +142,19 @@ next is in the [Roadmap](ROADMAP.md).
 
 ## Your data
 
-Conclave has no server, no account and no analytics. Your meetings live as plain files in a folder
+Conclave Studio has no server, no account and no analytics. Your meetings live as plain files in a folder
 you choose. The only data that leaves your computer is what each seat's AI app sends to its own
 maker in order to answer, under that maker's terms. The diagnostics log records timings and results,
 never prompts or replies. See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ## The story so far
 
-Conclave began on 12 November 2026 as a Chrome extension that drove the ChatGPT, Claude and Gemini
+Edge Conclave Studio began on 12 November 2026, under the name Conclave, as a Chrome extension that drove the ChatGPT, Claude and Gemini
 websites in open tabs. It proved the idea of a chaired AI panel, and it also proved the limits of
 puppeteering web pages: background tabs were throttled, page layouts changed, and replies stalled.
 On 23 November it was retired and rebuilt around the command-line apps, an approach inspired by
 [Frenemy](https://github.com/noblehacks/frenemy) from Noble Hacks Academy. Version 2.1 followed on
-6 December after a full quality pass against the real apps. The first version's
+6 December after a full quality pass against the real apps. On 13 December 2026 it took its current name and joined The Far Edge's Edge suite of tools. The first version's
 [retrospective](docs/conclave-1/README.md) tells that part in full.
 
 ## Documentation
@@ -165,7 +174,7 @@ On 23 November it was retired and rebuilt around the command-line apps, an appro
 
 | Path | What it holds |
 |---|---|
-| `Conclave.cmd` | Windows launcher |
+| `Edge Conclave Studio.cmd` | Windows launcher |
 | `bridge/` | The app: local server, meeting engine, AI app runners, the room UI (`public/`) and tests |
 | `lib/` | Shared meeting logic: prompts and protocol tags, formats, personas, minutes, Markdown, voices |
 | `personas/` | Persona thumbnails (add your own as `<persona-id>.jpg`) |
@@ -178,5 +187,5 @@ Run the tests with `npm test`. They use stand-ins for the AI apps, so they need 
 Created by Daniel Teixeira-Gomes ([waywardtech](https://github.com/waywardtech)). The command-line
 bridge was inspired by [Frenemy](https://github.com/noblehacks/frenemy) by Zakariya Syed of Noble
 Hacks Academy. Third-party code is listed in [bridge/THIRD-PARTY-NOTICES.md](bridge/THIRD-PARTY-NOTICES.md).
-Conclave is not affiliated with Anthropic, OpenAI, Google or Apple; product names belong to their
+Edge Conclave Studio is not affiliated with Anthropic, OpenAI, Google or Apple; product names belong to their
 owners. Released under the [MIT License](LICENSE).

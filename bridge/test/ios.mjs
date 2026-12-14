@@ -31,7 +31,7 @@ const server = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
 let out = '';
 server.stdout.on('data', (d) => { out += d; });
 server.stderr.on('data', (d) => { out += d; });
-for (let i = 0; i < 50 && !out.includes('Conclave is running'); i++) await sleep(100);
+for (let i = 0; i < 50 && !out.includes(' is running: '); i++) await sleep(100);
 
 // raw request to the network listener with any Host header
 const raw = (pathname, { host = `${LAN}:${RPORT}`, method = 'GET', cookie, headers = {}, body } = {}) => new Promise((resolve) => {
@@ -118,6 +118,7 @@ try {
   check('iPhone: formats scroll sideways as cards', carousel === 'auto');
   await phone.click('[data-style="hack-game"]');
   await phone.fill('#chairName', 'Dan');
+  await phone.fill('#autoRounds', '1'); // these checks count one round of replies
   await phone.click('#convene');
   await phone.waitForURL(/#\/m\//);
   await phone.waitForFunction(() => /4 of 4 present/.test(document.querySelector('#feed')?.innerText || ''), null, { timeout: 40000 });

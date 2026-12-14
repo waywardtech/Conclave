@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Conclave 2 bridge: a small local web server. It serves the meeting room at http://localhost:4317
+// Edge Conclave Studio bridge: a small local web server. It serves the meeting room at http://localhost:4317
 // and runs each AI seat through that AI's own command-line app (Claude Code, Codex, Gemini CLI, Antigravity CLI).
 // Nothing listens beyond this computer, and only pages from this server may drive it.
 import http from 'node:http';
@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
-import { Engine } from './engine.mjs';
+import { Engine, projectFiles } from './engine.mjs';
 import { checkProviders, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
 import { STYLES } from '../lib/styles.js';
@@ -32,8 +32,8 @@ const LOG_MAX = 1024 * 1024;
 function log(event, data = {}) {
   try {
     fs.mkdirSync(config.logDir, { recursive: true });
-    const file = path.join(config.logDir, 'conclave.log');
-    try { if (fs.statSync(file).size > LOG_MAX) fs.renameSync(file, path.join(config.logDir, 'conclave.1.log')); } catch { /* no log yet */ }
+    const file = path.join(config.logDir, 'edge-conclave-studio.log');
+    try { if (fs.statSync(file).size > LOG_MAX) fs.renameSync(file, path.join(config.logDir, 'edge-conclave-studio.1.log')); } catch { /* no log yet */ }
     fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...data }) + '\n');
   } catch { /* logging must never break a meeting */ }
 }
@@ -42,7 +42,11 @@ function log(event, data = {}) {
 const pending = new Map();
 const engine = new Engine({
   store, config,
-  onCall: (c) => log('call', c),
+  onCall(c) {
+    log('call', c);
+    // the app check only proves an app is installed; a turn that finds it signed out marks it not connected until the next check
+    if (!c.ok && / is not signed in on this computer/.test(c.error || '') && health) health[c.provider] = { ...health[c.provider], ok: false, error: c.error };
+  },
   onChange(m) {
     if (pending.has(m.id)) return;
     pending.set(m.id, setTimeout(() => {
@@ -131,7 +135,7 @@ async function api(req, res, url, ctx = { remote: false }) {
     const { remoteKey, ...safeConfig } = config.get();
     return json(res, 200, {
       version: VERSION, remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), thumbs: thumbs(),
-      logFile: ctx.remote ? null : path.join(config.logDir, 'conclave.log'),
+      logFile: ctx.remote ? null : path.join(config.logDir, 'edge-conclave-studio.log'),
       providers: providerList().map(({ id, name, app, color, install, canBuild }) => ({ id, name, app, color, install, canBuild: canBuild !== false })), health, meetings: engine.list(), saveError: store.lastError || null,
     });
   }
@@ -180,7 +184,7 @@ async function api(req, res, url, ctx = { remote: false }) {
     let data = b.meeting;
     if (!data && b.minutes) {
       const parsed = parseMinutes(b.minutes);
-      if (!parsed) return json(res, 400, { error: 'That is not a Conclave minutes file' });
+      if (!parsed) return json(res, 400, { error: 'That is not an Edge Conclave Studio or Conclave minutes file' });
       data = meetingFromMinutes(parsed, b.pickups || null, (p) => `${p}${Math.random().toString(36).slice(2, 9)}`);
       data.styleId = STYLES.find((s) => s.name === parsed.styleName)?.id || 'roundtable';
     }
@@ -217,6 +221,12 @@ async function api(req, res, url, ctx = { remote: false }) {
     case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
     case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
     case 'seat': engine.patchSeat(id, b.seatId, b); return json(res, 200, { ok: true });
+    case 'switch-app': background(engine.switchApp(id, b.seatId, b.provider, b.model)); return json(res, 200, { ok: true });
+    case 'dismiss': engine.dismiss(id, b.seatId); return json(res, 200, { ok: true });
+    case 'readmit': engine.readmit(id, b.seatId); return json(res, 200, { ok: true });
+    case 'role': engine.changeRole(id, b.seatId, b); return json(res, 200, { ok: true });
+    case 'keep-going': background(engine.keepGoing(id)); return json(res, 200, { ok: true });
+    case 'files': return json(res, 200, { workspace: engine.get(id).workspace || null, files: projectFiles(engine.get(id)) });
     case 'add-seat': { const s = engine.addSeat(id, b); return json(res, 200, { ok: true, seatId: s.id }); }
     case 'minutes': {
       if (method === 'POST') return json(res, 200, { file: engine.saveMinutes(id) });
@@ -322,9 +332,9 @@ const remoteHostOk = (host = '') => {
   const h = m[1];
   return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+\.\d+(\.\d+)?$/.test(h) || /\.local$/i.test(h);
 };
-const PAIR_PAGE = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Conclave</title>
+const PAIR_PAGE = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Edge Conclave Studio</title>
 <body style="font:17px -apple-system,system-ui,sans-serif;background:#f2f2f7;color:#000;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center">
-<div><h1 style="font-size:22px">Pair this device</h1><p>On the PC running Conclave, open the home screen, find <b>Use on iPad and iPhone</b>, and scan the code with this device's Camera.</p></div></body>`;
+<div><h1 style="font-size:22px">Pair this device</h1><p>On the PC running Edge Conclave Studio, open the home screen, find <b>Use on iPad and iPhone</b>, and scan the code with this device's Camera.</p></div></body>`;
 function setRemote(on) {
   if (!on) { remoteServer?.close(); remoteServer = null; return; }
   if (remoteServer) return;
@@ -365,7 +375,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, '127.0.0.1', () => {
   const link = `http://localhost:${port}/`;
-  console.log(`\n  Conclave ${VERSION} is running: ${link}`);
+  console.log(`\n  Edge Conclave Studio ${VERSION} is running: ${link}`);
   console.log(`  Meetings are saved in: ${config.get().dataDir}`);
   console.log('  Keep this window open while you meet. Press Ctrl+C to stop.\n');
   log('start', { version: VERSION, port, dataDir: config.get().dataDir, node: process.version, platform: process.platform });
@@ -390,7 +400,7 @@ server.on('error', (e) => {
       let ours = false;
       try { ours = !!JSON.parse(data).providers; } catch { /* something else */ }
       if (ours) {
-        console.log(`\n  Conclave is already running: http://localhost:${port}/ (opening it now)\n`);
+        console.log(`\n  Edge Conclave Studio is already running: http://localhost:${port}/ (opening it now)\n`);
         if (process.argv.includes('--open')) openBrowser(`http://localhost:${port}/`);
         process.exit(0);
       }

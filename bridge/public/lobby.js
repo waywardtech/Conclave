@@ -31,7 +31,7 @@ function card(m) {
 
 async function refresh() {
   let data;
-  try { data = await (await fetch('/api/lobby', { cache: 'no-store' })).json(); } catch { $('#sum').textContent = 'Cannot reach Conclave. Is it running?'; return; }
+  try { data = await (await fetch('/api/lobby', { cache: 'no-store' })).json(); } catch { $('#sum').textContent = 'Cannot reach Edge Conclave Studio. Is it running on the PC?'; return; }
   readonly = !!data.lan?.readonly;
   const ms = data.meetings;
   const live = ms.filter((m) => m.status === 'open').length, working = ms.filter((m) => m.working.length).length;

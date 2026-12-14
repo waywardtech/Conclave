@@ -1,6 +1,6 @@
-# Conclave 2: the bridge
+# Edge Conclave Studio: the bridge
 
-Conclave 2 runs your panel without browser tabs. Each AI takes its seat through its own
+Edge Conclave Studio runs your panel without browser tabs. Each AI takes its seat through its own
 **command-line app**, signed in with the subscription you already pay for. There are no API keys,
 no chat pages to scrape, and no tabs to throttle or stall. Each turn is one call to the app. It
 returns an answer or a clear error, and it never hangs: every call has a time limit.
@@ -29,13 +29,13 @@ You can seat the same app more than once, for example two Claude seats with diff
    ```
    For an Antigravity seat, install Google's Antigravity CLI (it is not an npm package; it puts an
    `agy` command on your PATH) and run `agy` once to sign in.
-4. Optional: install **Google Drive for desktop**. Conclave finds your `My Drive` folder and saves
+4. Optional: install **Google Drive for desktop**. Conclave Studio finds your `My Drive` folder and saves
    meetings to `My Drive\Conclave`, so Drive backs them up and syncs them. You can choose any other
    folder on the home screen.
 
 ## Start it
 
-Double-click **`Conclave.cmd`** in the repository folder. The room opens at http://localhost:4317.
+Double-click **`Edge Conclave Studio.cmd`** in the repository folder. The room opens at http://localhost:4317.
 Keep the black window open while you meet; close it to stop.
 
 From a terminal, `node bridge/server.mjs --open` does the same thing.
@@ -55,17 +55,28 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
   - **■ Stop** appears while anything is running. It cancels every running turn and everything queued behind it.
   - If you scroll up to read, new replies show a **↓ new messages** button instead of pulling you down.
   - **Notify me** (on the PC) sends a desktop notification when a seat replies while the page is in the background. The tab title also counts unread replies.
-  - **Settings** changes the title, objective, words per turn, cross-talk cap, time box and voting rule mid-meeting.
+  - **Settings** changes the title, objective, words per turn, cross-talk cap, time box, voting rule and **Rounds before checking in** mid-meeting.
+  - **The room keeps working.** After you speak to the room, it runs the number of rounds set in **Rounds before checking in** (3 for new meetings from the home screen, 1 to 20). Later rounds ask seats to do the next piece of work rather than discuss it. A question put to one seat by @Name is answered by that seat only.
+  - **When the room needs you**, a banner above the message box says who needs what and why: a seat's `[[ASK: … — why]]` (**Answer** puts @Name in the message box; **Not now** closes it), everyone passing, the round limit (**Keep going** runs more rounds), nobody able to answer, or the room staying too long on one agenda item (**Move on** closes it and starts the next; **Stay on it** carries on). Sending any message answers open asks.
+  - **The status bar** shows how many replies the room has spent on the current agenda item, names apps that are not connected (hover for how to connect them; click to check again) and seats that are not answering, and warns when the facilitator is on Demo, not answering or muted, with a button to make a stand-in facilitator.
+  - **Asking for written work:** when you ask for reports, documents or drafts and no seat can write files, the room says why and how to change it (a project folder, and **Let it build** on a seat whose app can build). Seats deliver their part in full in the room and log it as an asset.
   - **Minutes** opens the minutes in the app, to copy or save to the folder.
   - **Reuse setup** starts a new meeting with the same format, seats and settings.
 - **Seat cards:**
   - **Give floor** asks a seat to speak, and **Assign…** gives it a piece of work to deliver in full (several lines are fine).
-  - **Cancel** stops a seat that is still thinking. **Mute** benches a seat. **+ Add a seat** brings in another one mid-meeting.
-  - If an app fails, its card shows the app's own error with what to do, for example "not signed in: run `codex` once". Press **Retry**, or switch the seat to another app.
+  - Each card shows the seat's **work line**: what it just did (✓), is doing (▶) and will do next (→), from its `[[DID]]`, `[[DOING]]` and `[[NEXTUP]]` tags. A build turn that changed files shows them as what it just did.
+  - **The app picker** moves the seat to another AI app at any time. Apps that are not connected are greyed out. The seat keeps its name, role, lists and files; its old app first writes a handoff note that the new app reads as its memory (if the old app is failing, the note is built from the meeting record). The room gets a notice.
+  - **Role…** changes the seat's role or stance, makes it the facilitator (the previous facilitator steps out), or swaps roles with another seat. Nothing is rebriefed: the seat keeps its app and memory. **Back to usual role** undoes it.
+  - **Mute** keeps a seat in the room, following along, but it does not speak or vote. **Dismiss** removes it from the meeting with an official notice; dismissed seats are listed under the cards with **Readmit**. **Cancel** stops a seat that is still thinking. **+ Add a seat** brings in another one mid-meeting.
+  - If an app fails, its card shows the app's own error with what to do, for example "not signed in: run `codex` once". Press **Retry**, or move the seat to another app.
   - A seat whose turn fails twice in a row (or whose app is missing) **sits out**: it is skipped in rounds and votes, so errors do not pile up. **Retry**, **Bring back**, switching its app, or an @mention gives it another go.
 - **Side panel:**
-  - **Whiteboard:** kept by the facilitator. Every seat sees it on every turn. If it changes while you are editing it, your edits are kept until you save or discard them.
-  - **Agenda, List, Actions, Motions:** filled from the `[[PROPOSE]]`, `[[ACTION]]` and `[[MOTION]]` tags. **Put to vote** opens a ballot.
+  - **Flipchart:** one page per major subject, with the current one on top. Every seat sees the page on top and a short summary of the others on every turn. The facilitator turns pages with `[[PAGE: subject]]` and writes on the top page with `[[BOARD]]`; moving the agenda on opens a page for the next item. Page back and forth with ◀ ▶ or the page list, edit any page and its subject, **Put on top**, **+ Page** or **Tear off**. If a page changes while you are editing it, your edits are kept until you save or discard them.
+  - **Work:** every seat's work line and the open actions it owns, and actions with no owner.
+  - **Files:** the project folder, newest first, with who changed each file last in this meeting and the state the facilitator recorded with `[[FILE]]`.
+  - **Agenda, List, Actions, Motions:** filled from the `[[PROPOSE]]`, `[[ACTION]]` and `[[MOTION]]` tags. An action that names a seat (`[[ACTION: @Name — task]]`) is owned by it, unless that seat cannot take work (on Demo in a room with real AI seats, not answering, muted or dismissed): then it has no owner and the room is told why. Each reply adds at most one list item, a near-verbatim repeat backs the item already there (shown as "also: Name"), and at 25 open items only the facilitator can add more. **Put to vote** opens a ballot.
+- **The facilitator** runs the room for you: it is given the open actions and working list by number with their owners, chases owners by @Name, gives unowned work an owner, closes finished items with `[[DONE: action 2]]`, merges repeats with `[[MERGE: list 4, 9]]`, spreads the work across seats that can do it, keeps to the agenda (after about four rounds on one item it is asked to wrap the item up and move on), sees every file in the project folder with who changed it, and records file states with `[[FILE: path — draft | in review | final | blocked]]`. Ask it directly (@Name) where anything is or who has it.
+- **Personas:** 30 stock personas in four groups (archetypes, history, myth and legend, classic fiction) beside your own, each with a small sigil shown as the seat's badge, with a dot in its app's colour. Personas named after real or fictional people are character sketches built from commonly known traits, not those people; each such seat is told never to claim to be them, invent quotations or attribute modern views to them.
   - **Assets:** deliverables logged with `[[ASSET]]`, and the meeting's materials.
 - **Build turns:** with a git project folder, each build reply lists the files it added, changed or deleted, and **Undo these changes** reverses that turn with `git revert` (the history is kept).
 - **Votes:** one choice, approval or ranked (Borda). Ballots can be open, roll call or secret. "Two-thirds" carries with exactly two-thirds of the ballots.
@@ -109,7 +120,7 @@ start it as a git repository.
     URL fetches and MCP tools. It can still use its own web search.
   - Nothing outside the folder is touched.
 - **Materials:** **Add files from this PC…** copies files into `<project>/materials` so every seat can open them.
-- **Checkpoints:** if the folder is a git repository, Conclave commits a checkpoint after every build turn, so any change can be undone.
+- **Checkpoints:** if the folder is a git repository, Conclave Studio commits a checkpoint after every build turn, so any change can be undone.
 - **Time limit:** build turns have their own limit, 20 minutes by default.
 
 ## Lobby
@@ -136,7 +147,7 @@ iPhone. The AI apps and your files stay on the PC; the device is the screen.
    **Private** networks.
 2. Scan the QR code with the iPad or iPhone **Camera** and open the link. That pairs the device. Only
    paired devices can connect, and **Unpair all devices** locks them all out again.
-3. In Safari tap **Share → Add to Home Screen**. Conclave then opens full screen with its own icon.
+3. In Safari tap **Share → Add to Home Screen**. Conclave Studio then opens full screen with its own icon.
 
 **On iPhone:**
 - A tab bar switches between **Chat**, **Seats** and **Board**.
@@ -179,8 +190,8 @@ turn it on in a café or on hotel Wi-Fi.
 - **Time limit:** the default is 240 seconds per turn, and you can change it on the home screen.
   When the limit is reached, the app and everything it started are stopped.
 - **Closing the window** (or Ctrl+C) stops any AI app still working and saves every meeting first.
-  Starting Conclave when it is already running just opens the room.
-- **Diagnostics log:** `%APPDATA%\Conclave\logs\conclave.log` records each call's app, time and
+  Starting Conclave Studio when it is already running just opens the room.
+- **Diagnostics log:** `%APPDATA%\Conclave\logs\edge-conclave-studio.log` records each call's app, time and
   result (never the prompts or replies). The Save folder card links to it.
 - **Security:**
   - The bridge listens only on `127.0.0.1`.

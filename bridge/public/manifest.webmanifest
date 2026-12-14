@@ -1,6 +1,6 @@
 {
-  "name": "Conclave",
-  "short_name": "Conclave",
+  "name": "Edge Conclave Studio",
+  "short_name": "Edge Conclave",
   "description": "Chair a meeting of AI seats running on your PC.",
   "start_url": "/",
   "scope": "/",

@@ -1,6 +1,7 @@
 // Where meetings live: one JSON file per meeting plus Markdown minutes, in a plain folder.
 // Point the folder at Google Drive for desktop (for example G:\My Drive\Conclave) and every
-// meeting is backed up and synced by Drive itself, with no sign-in code in Conclave.
+// meeting is backed up and synced by Drive itself, with no sign-in code in Edge Conclave Studio.
+// The folder and config names keep "Conclave" so meetings saved before the rename stay where they are.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
