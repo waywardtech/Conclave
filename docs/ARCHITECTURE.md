@@ -39,8 +39,32 @@ flowchart LR
 | `bridge/spawn.mjs` | Starts a program with the prompt on stdin, enforces the time limit, and stops the program and everything it started; reads npm's Windows `.cmd` launchers so multi-line prompts never pass through `cmd.exe` |
 | `bridge/store.mjs` | Configuration, one JSON file per meeting (written atomically, retried while Google Drive holds a lock), Markdown minutes |
 | `bridge/minutes.mjs` | Minutes in a layout that `lib/minutes.js` can read back |
+| `bridge/bundle.mjs` | A meeting's own folder: each delivery as a Markdown file, the decisions, actions and pickup notes, and the .zip |
+| `bridge/worksync.mjs` | The working copy: keeps a copy on this PC in step with a project folder that an app's sandbox cannot use |
 | `bridge/public/` | The room and the lobby: plain HTML, CSS and JavaScript modules, no build step |
 | `lib/` | Shared meeting logic: the briefing and prompts (`protocol.js`), formats (`styles.js`, `styles-more.js`), personas, minutes parsing, Markdown rendering, voices |
+
+## Before a meeting starts
+
+Finding an app on the PC does not show that it is signed in or can use the chosen folder. So `POST /api/ready`
+makes one real call per app, all at once. With a project folder, the app is asked to read a small check file there and,
+if one of its seats builds, to write one; both are removed afterwards.
+
+- An app that answers is taken as working for ten minutes. What was found about a folder is kept for 30 days in
+  `config.json`, and **Check again** forgets both.
+- An app that fails with something the chair can fix (signed out, over its limit, folder not trusted, account no
+  longer accepted) blocks the start: `POST /api/meetings` answers 409 with the same message.
+- If the app fails only in the chosen folder, the same check runs in a folder on this PC's own disk. If that
+  works, the folder is the problem, and the meeting starts with a working copy.
+
+## The working copy
+
+When an app's sandbox cannot use the project folder, seats run in `%LOCALAPPDATA%\Conclave\work\<meeting id>\files`
+instead. Before every turn, and again after every build turn, `worksync.mjs` compares both sides with what it last saw and copies what changed. The
+project folder stays the source of truth: a file changed on both sides stays as it is there, with the seat's
+version beside it, and a file that is replaced or removed is kept first. `.git` is never copied; checkpoints are
+made in the project folder. The copy is also switched on in the middle of a meeting: a turn is stopped at the first line that
+matches the app's sandbox error, the copy is made, and the turn runs again there.
 
 ## The life of a turn
 
@@ -69,7 +93,8 @@ flowchart LR
    `[[STATUS]]`, `[[PROGRESS]]`, `[[NEXT]]` (at most one agenda step per reply), `[[PAGE]]` (a
    `[[PAGE]]` is applied before a `[[BOARD]]` in the same reply), `[[DONE]]`, `[[MERGE]]` and `[[FILE]]`.
    A reply adds at most one working-list item, a near-verbatim repeat of an open item backs it
-   instead, and at 25 open items only the facilitator adds more. An action for a seat that cannot
+   instead, and at the list limit (25 for up to five working seats, two more per seat after that, 60 at most, or
+   the chair's own number) only the facilitator adds more. An action for a seat that cannot
    take work (Demo beside real AI seats, sitting out, muted or dismissed) gets no owner, with a note.
    A mention or owner goes to the longest seat name that matches (`@Briar Patch` is not `@Briar`).
 6. **Cross-talk follows.** If the reply @mentions another seat, that seat answers, up to the
@@ -78,7 +103,7 @@ flowchart LR
    After a message to the room, further rounds run without the chair up to the meeting's
    **Rounds before checking in**. The engine stops early and posts why when a seat asks the chair
    (`[[ASK]]`), when a whole round passes, when nobody can answer, or when the room has spent twice the usual
-   number of replies on one agenda item (four rounds' worth, at least 12; past the usual number the
+   number of replies on one agenda item (12 plus two per working seat, 30 at most; past the usual number the
    facilitator is first asked to close the item); with a recognised-only floor,
    only the facilitator takes those rounds.
 7. **Build turns are checkpointed.** In a git project folder the engine commits the turn
@@ -86,7 +111,12 @@ flowchart LR
    `git revert` for that commit.
 
 **Stop** moves the meeting to a new *epoch*: running calls are aborted, and any queued or looping
-turn from the old epoch stands down before it starts.
+turn from the old epoch stands down before it starts. **Adjourn** does the same for queued turns, but lets a
+running one finish: its reply is kept and marked late, and its calls on other seats are dropped.
+
+**Votes** hold back build turns until the ballot closes. In a roll call, a seat in the middle of a turn is taken later, so
+it does not hold up the rest. A seat the chair leaves out, or that has not voted when the chair closes the
+vote, is recorded as absent.
 
 ## Keeping turns small
 
@@ -126,6 +156,10 @@ maker.
 - **Meetings:** `<save folder>/meetings/<id>.json`, the complete record, written after changes
   settle (250 ms), atomically, retried while another program holds the file.
 - **Minutes:** `<save folder>/minutes/<date>-<title>-<id>.md`, written on adjourn or on request.
+- **The meeting's folder:** `<project folder>/Meetings/<date> <title>/`, or the same inside one folder the chair
+  chose. Deliveries are written to `assets/` as they arrive; the rest on **Export files** and on adjourn. A
+  meeting without a project folder uses `<save folder>/exports`.
+- **Working copies:** `%LOCALAPPDATA%\Conclave\work\<meeting id>\`, never on a synced drive.
 - **Diagnostics log:** `<config folder>/logs/edge-conclave-studio.log`, one JSON line per call (app, purpose,
   time, result, flags, prompt length; never prompt or reply text), rotated at 1 MB.
 - **Browser storage** (per device, a convenience only): the home-screen setup draft, unsent

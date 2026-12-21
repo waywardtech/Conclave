@@ -95,6 +95,8 @@ No</textarea></label>
       </div>
       <label>Rounds before checking in with you (1 to 20)<input name="autoRounds" type="number" min="1" max="20"></label>
       <p class="muted" style="font-size:13px;margin:0">After you speak to the room, it keeps working for this many rounds, then pauses and tells you why. It pauses sooner when a seat needs your decision or everyone passes.</p>
+      <label>Working list limit (0 = automatic, grows with the room)<input name="listCap" type="number" min="0" max="200"></label>
+      <label class="check" id="setTrustRow"><input type="checkbox" name="geminiTrust">Let Gemini CLI trust the project folder (this folder only, only during its turns)</label>
       <label>Extra rules (one per line)<textarea name="extraRules" rows="3"></textarea></label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save</button></menu>
     </form>
@@ -113,7 +115,7 @@ No</textarea></label>
   </dialog>
   <dialog id="minDlg">
     <div class="dlg wide">
-      <div class="sheet-head"><h3>Minutes</h3><span class="grow"></span><button id="minCopy" type="button">Copy</button><button id="minSave" type="button">Save to folder</button><button id="minClose" type="button" class="primary">Done</button></div>
+      <div class="sheet-head"><h3 id="minTitle">Minutes</h3><select id="minVersion" class="hidden" aria-label="Version"></select><span class="grow"></span><button id="minCopy" type="button">Copy</button><button id="minSave" type="button">Save to folder</button><button id="minExport" type="button" title="Write the minutes, decisions, actions, pickup notes and every delivery to this meeting's folder">Export all files</button><a id="minZip" class="btnlink" download><button type="button">.zip</button></a><button id="minClose" type="button" class="primary">Done</button></div>
       <div id="minBody" class="md minutes"></div>
     </div>
   </dialog>

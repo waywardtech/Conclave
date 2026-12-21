@@ -464,3 +464,35 @@ details.files li { padding: 2px 0; overflow-wrap: anywhere; }
   .seat .provline select.appsel { min-height: var(--tap); font-size: 16px; }
   .statusbar .appwarn { min-height: var(--tap); }
 }
+
+/* checking the apps before a meeting */
+.ready { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ready p { margin: 0; }
+.ready .ready-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ready ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; font-size: 0.875rem; }
+.ready.blocked { padding: 12px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--err) 55%, transparent); background: color-mix(in srgb, var(--err) 8%, var(--panel)); }
+.ready .bad, .ready li { overflow-wrap: anywhere; }
+
+/* votes being taken, archived items, late replies, deliveries */
+.openvote .roll { list-style: none; margin: 8px 0; padding: 0; }
+.openvote .roll li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: .5px solid var(--line); }
+.openvote .roll .r-in b::after { content: " ✓"; color: var(--ok); }
+.openvote .roll .r-asking small { color: var(--accent); }
+.openvote .roll .r-absent { opacity: .6; }
+.items li.aside > span { color: var(--muted); }
+.items li button.quiet { color: var(--muted); flex: none; }
+.clearup { margin-bottom: 6px; }
+.pill.late { color: var(--warn); }
+.copynote { padding: 8px 10px; border-radius: var(--radius); background: var(--fill); overflow-wrap: anywhere; }
+.btnlink { flex: none; text-decoration: none; }
+#minVersion { width: auto; flex: none; }
+
+/* the top bar on a mid-size window: icons instead of words where the icon says it, so the meeting title stays */
+#topExtra > .pill { flex: none; }
+#topExtra .actions button { white-space: nowrap; }
+@media (min-width: 1367px) and (max-width: 1750px) {
+  #topExtra .actions .lbl, #topExtra #exportBtn { display: none; }
+}
+
+/* a wide dialog is as wide as what it holds */
+@media (min-width: 701px) { dialog:has(> .dlg.wide) { max-width: min(860px, 94vw); } }

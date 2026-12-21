@@ -14,7 +14,7 @@ import { parseMinutes } from '../../lib/minutes.js';
 const fails = [];
 const check = (l, ok, d = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${l}${d ? ' · ' + d : ''}`); if (!ok) fails.push(l); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave-room-'));
-const store = { loadAll: () => [], save() {}, saveNow() {}, remove() {}, workDir: path.join(tmp, 'work'), lastError: null, writeMinutes: () => path.join(tmp, 'minutes.md') };
+const store = { loadAll: () => [], save() {}, saveNow() {}, remove() {}, workDir: path.join(tmp, 'work'), filesDir: path.join(tmp, 'exports'), copiesDir: path.join(tmp, 'copies'), lastError: null, writeMinutes: () => path.join(tmp, 'minutes.md') };
 const config = { get: () => ({ timeoutSec: 30 }) };
 
 let calls = [];
@@ -270,9 +270,9 @@ calls = [];
 script = () => `Point ${++k} on the same subject.`;
 await engine.say(d.id, 'Discuss.');
 const limit = engine.view(d).itemNow?.limit;
-check('the drift limit is about four rounds, at least 12 messages', limit === 12, `${limit}`);
+check('the agenda limit is 12 messages plus 2 for each working seat', limit === 16, `${limit}`);
 check('past the limit the room is told once, and the facilitator is asked to close the item', d.transcript.filter((x) => x.event === 'drift').length === 1 && calls.some((c) => nameIn(c) === 'Fe' && /⚠ The room has spent \d+ messages[\s\S]*\[\[NEXT\]\]/.test(c.prompt)));
-check('at twice the limit the rounds stop and the chair is asked to move on or stay', d.paused?.reason === 'drift' && /Move on to “Second”, or stay on it/.test(d.paused.text) && engine.view(d).itemNow.msgs >= 24);
+check('at twice the limit the rounds stop and the chair is asked to move on or stay', d.paused?.reason === 'drift' && /Move on to “Second”, or stay on it/.test(d.paused.text) && engine.view(d).itemNow.msgs >= 32);
 engine.patchMeeting(d.id, { stayItem: true });
 check('Stay on it counts the item afresh', engine.view(d).itemNow.msgs === 0 && !d.paused);
 engine.patchMeeting(d.id, { nextItem: true });
@@ -295,6 +295,111 @@ g.pages.push({ id: 'early', title: 'Issues and resolutions', text: 'Held: brief 
 const pagesBefore = g.pages.length;
 engine.patchMeeting(g.id, { nextItem: true });
 check('moving on uses a page already opened for the next item instead of adding a second one', g.pages.length === pagesBefore && g.page === 'early' && /brief 16/.test(g.board));
+
+// ---- a big room: limits grow slowly, the list can be cleared, votes and the end stay in the chair's hands
+{
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 5000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(10); } return false; };
+/** A stand-in for a long turn: it ends when released, or when the engine cancels it. */
+const slow = (o, text, gate) => new Promise((res) => {
+  o.signal?.addEventListener('abort', () => res({ ok: false, kind: 'cancelled', error: 'Cancelled' }));
+  gate.then(() => res({ ok: true, text, ms: 5 }));
+});
+const later = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
+const big = new Engine({ store, config, askFn: async (o) => { calls.push(o); const t = await script(o); return typeof t === 'string' ? { ok: true, text: t, ms: 3 } : t; } });
+const eighteen = Array.from({ length: 18 }, (_, i) => ({ provider: ['claude', 'codex', 'gemini'][i % 3], name: `Seat${i + 1}`, role: i ? 'Writer' : 'Facilitator', facilitator: !i, build: i % 3 === 1 }));
+const h = big.create({ title: 'Eighteen', styleId: 'roundtable', agenda: 'One\nTwo', workspace: ws, settings: { floor: 'round', autoRounds: 1 }, seats: eighteen });
+check('in a room of 18 the agenda limit stops at 30, not 72', big.view(h).itemNow.limit === 30, `${big.view(h).itemNow.limit}`);
+check('the working list has room for more in a bigger room', big.view(h).listCap === 51 && engine.view(d).listCap === 25, `${big.view(h).listCap}`);
+big.patchMeeting(h.id, { settings: { listCap: 10 } });
+check('and the chair can set the limit', big.view(h).listCap === 10);
+const ideas = ['Shoot the harbour at dawn', 'Cut the second flashback', 'Hire a dialect coach', 'Give Marta the last line', 'Drop the voice-over', 'Move the chase indoors', 'Test the drone permit', 'Recast the landlord', 'Open on the letter', 'Lose the wedding', 'Score it for solo cello', 'Print the poster in two inks', 'Budget for rain cover', 'Lock the title font', 'Swap episodes three and four', 'Credit the archive', 'Rehearse the stunt twice', 'Add subtitles in Welsh'];
+let n = 0;
+script = () => `Idea. [[PROPOSE: ${ideas[n++ % 18]}]]`;
+await big.say(h.id, 'Ideas, one each.');
+check('the list stops at the limit the chair set, and only the facilitator can go past it', h.list.length === 11 && h.list.at(-1).by === h.seats[0].id, `${h.list.length}`);
+h.list[0].done = true; h.list[1].done = true;
+big.patchMeeting(h.id, { archive: { key: 'list', which: 'closed' } });
+check('Archive closed takes only finished items off the list, and keeps them', h.list.length === 11 && h.list.filter((i) => i.archived).length === 2 && !h.list[2].archived);
+big.patchMeeting(h.id, { archive: { key: 'list', which: 'open' } });
+check('Archive all open sets the rest aside in one go, and the room is told', h.list.every((i) => i.archived) && h.list.filter((i) => i.archivedOpen).length === 9 && /set aside 9 open working-list items/.test(h.transcript.at(-1).text), h.transcript.at(-1).text);
+calls = []; script = () => 'Fine. [[PASS]]';
+const parked = h.list[5].text;
+await big.giveFloor(h.id, h.seats[0].id);
+check('the facilitator is no longer briefed with archived items', !calls.at(-1).prompt.includes(`list 6. ${parked}`));
+script = () => `Again. [[PROPOSE: ${parked}]]`;
+await big.giveFloor(h.id, h.seats[2].id);
+check('proposing a set-aside item again does not bring it back', h.list.length === 11 && h.list[5].archived);
+big.patchMeeting(h.id, { archive: { key: 'list', ids: [h.list[5].id], restore: true } });
+script = () => 'Fine. [[PASS]]';
+await big.giveFloor(h.id, h.seats[0].id);
+check('an item can be brought back, open and with its old number', !h.list[5].archived && !h.list[5].done && !h.list[5].archivedOpen && calls.at(-1).prompt.includes(`list 6. ${parked}`));
+
+// a roll call with one seat in the middle of a build
+const build = later();
+script = (o) => (o.files === 'write' ? slow(o, 'Built it.', build.p) : /BALLOT/.test(o.prompt) ? 'Aye. [[VOTE: 1]]' : 'Fine. [[PASS]]');
+const builder = h.seats[1], second = h.seats[4];
+const building = big.giveFloor(h.id, builder.id, 'Build the set.');
+await until(() => builder.status === 'thinking');
+let roll = big.vote(h.id, { question: 'Go?', options: ['Aye', 'No'], visibility: 'roll' });
+await until(() => h.votes.at(-1)?.roll?.filter((r) => r.state === 'in').length === 17);
+let v = h.votes.at(-1);
+check('a roll call goes on past a seat that is in the middle of a build', v.roll.filter((r) => r.state === 'in').length === 17 && v.roll.find((r) => r.seatId === builder.id).state === 'busy', v.roll.map((r) => r.state).join());
+const heldTurn = big.giveFloor(h.id, second.id, 'Build the props.');
+await until(() => second.held);
+check('a build turn asked for during a vote waits for the vote to close', second.held === 'vote' && second.status !== 'thinking');
+check('each ballot has its time, so the page can say how long is left', v.roll.filter((r) => r.ms >= 0).length === 17);
+big.voteControl(h.id, { voteId: v.id, op: 'close' });
+await roll;
+check('Close vote now counts what is in and lists the rest as absent', v.status === 'closed' && v.carried && v.result.cast === 17 && v.result.absent === 1 && v.absent.join() === builder.id && /17 cast \/ 1 absent/.test(v.text), v.text);
+check('closing the vote leaves the build running', builder.status === 'thinking');
+await until(() => calls.filter((c) => c.files === 'write').length === 2);
+check('and the build turn that was waiting starts', !second.held && second.status === 'thinking');
+// the chair needs the builder's vote now
+const again2 = big.vote(h.id, { question: 'Go again?', options: ['Aye', 'No'], visibility: 'open' });
+v = h.votes.at(-1);
+await until(() => v.roll?.filter((r) => r.state === 'in').length === 16);
+big.voteControl(h.id, { voteId: v.id, op: 'now', seatId: builder.id });
+await until(() => v.roll?.find((r) => r.seatId === builder.id).state === 'in');
+check("Vote now cancels a seat's build and takes its ballot", v.roll.find((r) => r.seatId === builder.id).state === 'in');
+build.go();
+await again2; await building; await heldTurn;
+check('the vote closes by itself when the last busy seat is free', v.status === 'closed' && v.result.cast === 18 && !v.absent.length, `${v.result?.cast}`);
+// skip: once puts a seat last, twice leaves it out
+const stuck = later();
+script = (o) => (/BALLOT/.test(o.prompt) ? (nameIn(o) === 'Seat1' ? slow(o, 'Aye. [[VOTE: 1]]', stuck.p) : 'No. [[VOTE: 2]]') : 'Fine. [[PASS]]');
+roll = big.vote(h.id, { question: 'Skip test', options: ['Aye', 'No'], visibility: 'roll' });
+v = h.votes.at(-1);
+await until(() => v.roll[0].state === 'asking');
+big.voteControl(h.id, { voteId: v.id, op: 'skip', seatId: h.seats[0].id });
+await until(() => v.roll?.slice(1).every((r) => r.state === 'in') && v.roll[0].state === 'asking');
+check('Skip takes the other ballots first, then comes back to the seat', v.roll?.[0].state === 'asking' && v.ballots.length === 17);
+big.voteControl(h.id, { voteId: v.id, op: 'skip', seatId: h.seats[0].id });
+await roll;
+check('skipping it again leaves it out, as absent', v.absent.join() === h.seats[0].id && v.winner === 'No' && !v.roll);
+let late409 = null; try { big.voteControl(h.id, { voteId: v.id, op: 'close' }); } catch (e) { late409 = e; }
+check('a control used after the vote closed says so', late409?.status === 409 && /already over/.test(late409.message));
+
+// adjourning with a turn in flight and more queued behind it
+const flight = later();
+script = (o) => (/pickup/i.test(turnOf(o) || o.prompt.slice(-600)) && !/BALLOT/.test(o.prompt) && h.adjourning ? 'Pick up here next time.' : nameIn(o) === 'Seat1' ? slow(o, 'My last thought. [[PROPOSE: A late idea]] [[NEXT]] @Seat2 go on.', flight.p) : 'Fine. [[PASS]]');
+calls = [];
+const talking = big.say(h.id, 'One more round.');
+await until(() => h.seats.some((s) => s.status === 'thinking'));
+const inFlight = h.seats.filter((s) => s.status === 'thinking').map((s) => s.name);
+const mark = h.transcript.length, before = calls.length;
+const ending = big.adjourn(h.id);
+await wait(60);
+check('Adjourn waits for a turn that is already running', h.adjourning && h.status === 'open' && inFlight.includes('Seat1'), inFlight.join());
+flight.go();
+await ending; await talking;
+const tail = h.transcript.slice(mark), lateOnes = tail.filter((x) => x.late);
+check('what it says is kept and marked as finished after adjourning', lateOnes.some((x) => /My last thought/.test(x.text)) && tail.filter((x) => x.kind === 'msg' && x.from !== 'system' && x.from !== 'chair').every((x) => x.late), tail.map((x) => `${x.kind}:${x.late ? 'late' : ''}${x.text.slice(0, 30)}`).join(' | '));
+check('a late reply keeps what it proposed, but moves nothing on and calls no one else', h.list.some((i) => /late idea/i.test(i.text)) && h.agenda.every((a) => !a.done) && calls.length - before === 18 && calls.slice(before).every((c) => /Write your pickup note/.test(c.prompt)), `${calls.length - before} calls after Adjourn`);
+check('every seat then writes only its pickup note', h.status === 'adjourned' && !h.adjourning && h.seats.every((s) => s.pickup) && /Pickup notes saved for 18 of 18/.test(h.transcript.at(-1).text), h.transcript.at(-1).text.slice(0, 120));
+check('the minutes mark the late reply', /finished after adjourning/.test(minutesMarkdown(h)));
+
+}
 
 // ---- asking a talk meeting for written work
 const t = engine.create({ title: 'Talk', styleId: 'roundtable', settings: { floor: 'round', autoRounds: 1 }, seats: [{ provider: 'agy', name: 'Jo', role: 'Historian' }] });

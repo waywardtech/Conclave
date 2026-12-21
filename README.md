@@ -16,7 +16,7 @@ on your own computer, through the subscriptions you already pay for.</p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml"><img src="https://github.com/waywardtech/Conclave/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-<img src="https://img.shields.io/badge/version-2.3.0-6e5ce6" alt="Version 2.3.0">
+<img src="https://img.shields.io/badge/version-2.3.1-6e5ce6" alt="Version 2.3.1">
 <img src="https://img.shields.io/badge/license-MIT-34c759" alt="MIT License">
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20iPad%20%C2%B7%20iPhone-8e8e93" alt="Windows, iPad and iPhone">
 </p>
@@ -86,13 +86,16 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
    from kickoff to demo.
 2. **Point it at a project folder** (optional). Seats read what is in it; seats marked *Can build*
    create and edit files there, never outside it, and never run shell commands. With git, every
-   build turn becomes a checkpoint.
-3. **Convene.** A roll call confirms who is present. Then you talk to the room: `@Rook` gives one
+   build turn becomes a checkpoint. A folder on Google Drive works too.
+3. **Convene.** Conclave Studio first makes one real call to each app, so a signed-out app is caught before
+   the meeting, not during it. A roll call then confirms who is present. Then you talk to the room: `@Rook` gives one
    seat the floor; `@all` addresses everyone; otherwise the floor rule decides who answers.
 4. **Run it like a chair.** Assign work, call a vote, put a motion, mute a seat, or press
    **■ Stop** to halt everything. If a seat's app fails, the error says exactly what to do, and a
    seat that keeps failing sits out instead of filling the room with errors.
-5. **Adjourn.** Each seat writes itself a pickup note; minutes are written as Markdown to your save
+5. **Take the work with you.** Every finished piece is saved to the project folder as a Markdown file as it
+   arrives. **Export files** adds the minutes, decisions, actions and pickup notes at any time.
+6. **Adjourn.** Each seat writes itself a pickup note; minutes are also written to your save
    folder (your Google Drive, if it is installed). **Resume**, days later, picks up the same meeting
    with its whole history.
 
@@ -103,13 +106,16 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
    ```
    npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
    ```
-   Then run `claude`, `codex` and `gemini` one at a time and follow each sign-in. For an
+   Then run `claude`, `codex` and `gemini` one at a time and follow each sign-in. Being signed in to the
+   Claude desktop app does not sign in the `claude` command. Google has stopped accepting personal accounts in
+   Gemini CLI, so use Antigravity CLI instead unless you have a Google Cloud or Enterprise account. For an
    **Antigravity** seat, install Google's Antigravity CLI (the `agy` command) and run `agy` once to
    sign in. Antigravity seats talk and read the project folder but do not build (see the
    [Guide](bridge/README.md)).
 3. Download the [latest release](https://github.com/waywardtech/Conclave/releases/latest), unzip it,
    and double-click **`Edge Conclave Studio.cmd`**. The room opens at http://localhost:4317.
-4. On the home screen, press **Test** next to each app to confirm it is signed in.
+4. Choose a format and seats, then press **Convene**. Conclave Studio checks that each app answers, and says
+   how to fix any that does not.
 
 You do not need every app: Conclave Studio seats whichever ones it finds, and a built-in **Demo** seat
 lets you try the room with no AI at all. The [Guide](bridge/README.md) covers every control, the
@@ -126,16 +132,17 @@ documents are excerpted when seats can open the full file themselves. Details ar
 
 ## Where it stands
 
-Edge Conclave Studio 2.3.0 is a working release with an honest test record.
+Edge Conclave Studio 2.3.1 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (264 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (395 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
-| Codex and Gemini CLI | Flags, headless behaviour and sign-in failures checked against Codex CLI 0.174.0 and Gemini CLI 0.72.0; a signed-in real turn is not yet recorded |
-| Antigravity CLI | Talk seats only. Flags and headless permissions checked against versions 1.5.22 and 1.5.25 with signed-in live calls on Windows on 7 December 2026 (answers, reading the project folder, writes and shell refused); a full meeting through the room is not yet recorded |
+| Codex | Signed-in meetings on Windows with Codex CLI 0.163.0 on 8 and 20 December 2026, including build turns for a project folder on Google Drive, made through a copy on the PC |
+| Gemini CLI | Flags, headless behaviour and failures checked up to version 0.74.1; a signed-in real turn is not recorded, because Google no longer accepts personal accounts there |
+| Antigravity CLI | Talk seats only. Signed-in meetings on Windows with versions 1.5.27 and 1.6.1 on 8 and 20 December 2026, including reading a project folder on Google Drive; writes and shell commands were refused in checks with 1.5.25 |
 | iPad and iPhone | Layouts, touch targets and pairing tested in emulation (iPhone 15 Pro, iPad Pro 11); a physical-device session is not yet recorded |
-| Windows | The launcher and Windows process handling are written for Windows; automated tests run on Linux |
+| Windows | Used on Windows 10 with real apps; the full automated suite runs on Linux, and two of its suites have also been run on Windows |
 
 The full record, including what has not been tested, is in [TESTING.md](TESTING.md). What comes
 next is in the [Roadmap](ROADMAP.md).

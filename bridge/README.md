@@ -9,7 +9,7 @@ returns an answer or a clear error, and it never hangs: every call has a time li
 |---|---|---|
 | Claude | Claude Code (`claude`) | Claude Pro or Max |
 | ChatGPT | Codex (`codex`) | ChatGPT Plus or Pro |
-| Gemini | Gemini CLI (`gemini`) | Google sign-in (free tier works) |
+| Gemini | Gemini CLI (`gemini`) | A Google Cloud or Enterprise account. Google no longer accepts personal accounts here: use Antigravity |
 | Antigravity | Antigravity CLI (`agy`) | Google sign-in. Talk seats only: see below |
 
 You can seat the same app more than once, for example two Claude seats with different personas.
@@ -27,6 +27,7 @@ You can seat the same app more than once, for example two Claude seats with diff
    codex
    gemini
    ```
+   Being signed in to the Claude desktop app does not sign in the `claude` command; `claude auth login` does.
    For an Antigravity seat, install Google's Antigravity CLI (it is not an npm package; it puts an
    `agy` command on your PATH) and run `agy` once to sign in.
 4. Optional: install **Google Drive for desktop**. Conclave Studio finds your `My Drive` folder and saves
@@ -46,7 +47,10 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
   - Pick a template or a meeting style. Its setup scrolls into view.
   - Name the seats and pick each one's app, persona, role and instructions. Tick a facilitator (or none), and use **↑** to change who speaks first.
   - Add materials: files from this PC, pasted drafts or links. Every seat gets them in its briefing.
-  - Press **Convene** in the bar at the bottom. A roll call confirms who is present.
+  - Press **Convene** in the bar at the bottom. **Are the apps ready?** first makes one real call to each app, in the project folder, reading and writing a small test file as its seats will. If an app is signed out, refused or over its limit, the meeting does not start and the card says how to fix it; **Check again** tries once more. Answers are remembered for ten minutes, and what was found about a folder for 30 days. A roll call then confirms who is present and what each app can do with the files.
+  - **Let Gemini CLI trust this folder** appears when a Gemini seat and a project folder are chosen. Gemini CLI will not start in a folder it has not been told to trust; this covers only this folder, one call at a time.
+  - **Working list limit** sets how many open items the list holds. 0 lets it grow with the room: 25 for up to five working seats, then two more per seat, up to 60.
+  - **Deliveries and meeting records** (on the Save folder card) shows where each meeting's files go: a `Meetings` folder inside its project folder, or one folder you choose for every meeting.
   - The setup is remembered if you reload or restart; **Reset** clears it.
   - **Test** next to each app sends it a one-word prompt, so you know it is signed in before a meeting.
 - **The room:**
@@ -61,6 +65,7 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
   - **The status bar** shows how many replies the room has spent on the current agenda item, names apps that are not connected (hover for how to connect them; click to check again) and seats that are not answering, and warns when the facilitator is on Demo, not answering or muted, with a button to make a stand-in facilitator.
   - **Asking for written work:** when you ask for reports, documents or drafts and no seat can write files, the room says why and how to change it (a project folder, and **Let it build** on a seat whose app can build). Seats deliver their part in full in the room and log it as an asset.
   - **Minutes** opens the minutes in the app, to copy or save to the folder.
+  - **Export files** (in the **⋯** menu, and on wide screens in the bar) writes the meeting's folder now: `minutes.md`, `decisions.md` with every ballot and reason, `actions.md`, `pickups.md` and the latest version of each delivery in `assets/`. **Download .zip**, on the Assets tab, gives you the same files on any device.
   - **Reuse setup** starts a new meeting with the same format, seats and settings.
 - **Seat cards:**
   - **Give floor** asks a seat to speak, and **Assign…** gives it a piece of work to deliver in full (several lines are fine).
@@ -74,15 +79,18 @@ From a terminal, `node bridge/server.mjs --open` does the same thing.
   - **Flipchart:** one page per major subject, with the current one on top. Every seat sees the page on top and a short summary of the others on every turn. The facilitator turns pages with `[[PAGE: subject]]` and writes on the top page with `[[BOARD]]`; moving the agenda on opens a page for the next item. Page back and forth with ◀ ▶ or the page list, edit any page and its subject, **Put on top**, **+ Page** or **Tear off**. If a page changes while you are editing it, your edits are kept until you save or discard them.
   - **Work:** every seat's work line and the open actions it owns, and actions with no owner.
   - **Files:** the project folder, newest first, with who changed each file last in this meeting and the state the facilitator recorded with `[[FILE]]`.
-  - **Agenda, List, Actions, Motions:** filled from the `[[PROPOSE]]`, `[[ACTION]]` and `[[MOTION]]` tags. An action that names a seat (`[[ACTION: @Name — task]]`) is owned by it, unless that seat cannot take work (on Demo in a room with real AI seats, not answering, muted or dismissed): then it has no owner and the room is told why. Each reply adds at most one list item, a near-verbatim repeat backs the item already there (shown as "also: Name"), and at 25 open items only the facilitator can add more. **Put to vote** opens a ballot.
-- **The facilitator** runs the room for you: it is given the open actions and working list by number with their owners, chases owners by @Name, gives unowned work an owner, closes finished items with `[[DONE: action 2]]`, merges repeats with `[[MERGE: list 4, 9]]`, spreads the work across seats that can do it, keeps to the agenda (after about four rounds on one item it is asked to wrap the item up and move on), sees every file in the project folder with who changed it, and records file states with `[[FILE: path — draft | in review | final | blocked]]`. Ask it directly (@Name) where anything is or who has it.
+  - **Agenda, List, Actions, Motions:** filled from the `[[PROPOSE]]`, `[[ACTION]]` and `[[MOTION]]` tags. An action that names a seat (`[[ACTION: @Name — task]]`) is owned by it, unless that seat cannot take work (on Demo in a room with real AI seats, not answering, muted or dismissed): then it has no owner and the room is told why. Each reply adds at most one list item, a near-verbatim repeat backs the item already there (shown as "also: Name"), and at the working list limit only the facilitator can add more. **Archive** takes an item off the list, one at a time or all the closed ones together; it stays in the record and **Bring back** returns it. **Put to vote** opens a ballot.
+- **The facilitator** runs the room for you: it is given the open actions and working list by number with their owners, chases owners by @Name, gives unowned work an owner, closes finished items with `[[DONE: action 2]]`, merges repeats with `[[MERGE: list 4, 9]]`, spreads the work across seats that can do it, keeps to the agenda (after 12 replies on one item, plus two per working seat and 30 at most, it is asked to wrap the item up and move on; at twice that the room pauses for you), sees every file in the project folder with who changed it, and records file states with `[[FILE: path — draft | in review | final | blocked]]`. Ask it directly (@Name) where anything is or who has it.
 - **Personas:** 30 stock personas in four groups (archetypes, history, myth and legend, classic fiction) beside your own, each with a small sigil shown as the seat's badge, with a dot in its app's colour. Personas named after real or fictional people are character sketches built from commonly known traits, not those people; each such seat is told never to claim to be them, invent quotations or attribute modern views to them.
-  - **Assets:** deliverables logged with `[[ASSET]]`, and the meeting's materials.
+- **Assets** (a tab in the side panel): deliverables logged with `[[ASSET]]`, and the meeting's materials. A title opens the message that holds the text, and **Read** opens the full text of any version. Each delivery is saved as Markdown in the meeting's folder as it arrives. When a seat delivers the same title again, the entry gets a new version and the old file moves to `assets/_superseded`. A file you have edited is kept, never overwritten.
 - **Build turns:** with a git project folder, each build reply lists the files it added, changed or deleted, and **Undo these changes** reverses that turn with `git revert` (the history is kept).
 - **Votes:** one choice, approval or ranked (Borda). Ballots can be open, roll call or secret. "Two-thirds" carries with exactly two-thirds of the ballots.
+  - While a vote is open, the banner shows how many ballots are in, who is left and about how long it will take. No build turn starts until it closes.
+  - On the **Votes** tab, **Skip** takes a seat's ballot later, **Leave out** records it as absent, **Vote now** cancels what a busy seat is doing and takes its ballot, and **Close vote now** counts the ballots that are in.
 - **Time box:** reminders at one hour left, ten minutes left, and when time is up.
 - **Adjourn:**
-  - Each seat writes a pickup note, and the minutes are saved as Markdown in the save folder.
+  - Queued turns stop. A reply that was already under way is kept and marked "finished after adjourning"; it calls on nobody else. Press **Cancel** on a seat to skip it.
+  - Each seat writes a pickup note, the minutes are saved as Markdown in the save folder, and the full record is written to the meeting's folder.
   - **Resume** continues the same meeting with its whole history. Nothing is lost between sessions.
 - **Import:** brings in a `.conclave.json` (Conclave 1 or 2), or minutes `.md` with the pickups `.json`. Conclave 2 minutes import back with their seats, apps, facilitator, whiteboard and conversation. ChatGPT seats become Codex seats.
 
@@ -120,6 +128,7 @@ start it as a git repository.
     URL fetches and MCP tools. It can still use its own web search.
   - Nothing outside the folder is touched.
 - **Materials:** **Add files from this PC…** copies files into `<project>/materials` so every seat can open them.
+- **Google Drive and other cloud folders:** some apps' sandboxes cannot use them (Codex cannot, on Windows). When Conclave Studio finds that out, at setup or during a turn, the seats work in a copy on this PC and the room says why. Files are copied both ways around every turn, so the work still lands in the project folder. If a file changes on both sides, yours stays and the seat's version is put beside it. **Files → Work in a copy on this PC…** switches it on yourself. Google Docs, Sheets and Slides are only links on disk, so seats cannot read them.
 - **Checkpoints:** if the folder is a git repository, Conclave Studio commits a checkpoint after every build turn, so any change can be undone.
 - **Time limit:** build turns have their own limit, 20 minutes by default.
 
@@ -206,12 +215,15 @@ npm test
 ```
 
 The tests use fake `claude`, `codex` and `gemini` programs that answer in each real app's format
-(including how each fails when it is not signed in), so they need no accounts. There are four suites:
+(including how each fails when it is not signed in), so they need no accounts. Four unit suites check the
+engine, the prompts, the minutes and the files on their own. Five more drive the real room in a browser:
 - `run.mjs`: each app's output format, multi-line prompts, the time limit, cancel, app errors with
   Retry, roll call, floor rules, @mentions, summaries, the whiteboard, tags, votes, the loop cap,
   adjourn, minutes, resume, restarting the bridge, and importing a Conclave 1 export.
 - `build.mjs`: formats, project folders and the picker, build seats, git checkpoints, the lobby and
   its network copy, councils with two-thirds votes, and the blank start.
+- `ready.mjs`: the check before Convene, signing in again, a folder an app's sandbox cannot use, deliveries
+  and versions as files, export and .zip, the chair's vote controls, archiving, and a clean adjourn.
 - `ios.mjs`: iPhone (portrait and landscape) and iPad layouts, touch targets, sheets, dark mode and
   pairing security.
 - `qa.mjs`: Stop, seats that sit out, deleting a running meeting, Undo, minutes that import back,

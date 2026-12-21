@@ -31,9 +31,11 @@ export function minutesMarkdown(m) {
   const closed = m.votes.filter((v) => v.result);
   if (closed.length) { L.push('## Decisions & votes'); closed.forEach((v) => L.push(`- ${oneLine(v.text || resultText(v))}`)); L.push(''); }
   if (m.motions.length) { L.push('## Motions'); m.motions.forEach((o) => L.push(`- ${oneLine(o.text)} (${name(o.by)}, ${o.status})`)); L.push(''); }
-  if (m.actions.length) { L.push('## Action items'); m.actions.forEach((t) => L.push(`- [${t.done ? 'x' : ' '}] ${oneLine(t.text)} (proposed by ${name(t.by)})`)); L.push(''); }
-  if (m.list.length) { L.push('## Working list'); m.list.forEach((i) => L.push(`- [${i.done ? 'x' : ' '}] ${oneLine(i.text)} (proposed by ${name(i.by)})`)); L.push(''); }
-  if (m.assets.length) { L.push('## Asset log'); m.assets.forEach((a) => L.push(`- ${oneLine(a.title)} (${name(a.from)}, ${a.words || 0} words)`)); L.push(''); }
+  // an open item the chair set aside was never finished, so it is not ticked
+  const item = (it) => `- [${it.done && !it.archivedOpen ? 'x' : ' '}] ${oneLine(it.text)}${it.archivedOpen ? ' (set aside)' : ''} (proposed by ${name(it.by)})`;
+  if (m.actions.length) { L.push('## Action items'); m.actions.forEach((t) => L.push(item(t))); L.push(''); }
+  if (m.list.length) { L.push('## Working list'); m.list.forEach((i) => L.push(item(i))); L.push(''); }
+  if (m.assets.length) { L.push('## Asset log'); m.assets.forEach((a) => L.push(`- ${oneLine(a.title)} (${name(a.from)}, ${a.words || 0} words)${a.versions?.length > 1 ? ` · version ${a.versions.length}` : ''}`)); L.push(''); }
   const picks = m.seats.filter((s) => s.pickup);
   if (picks.length) { L.push('## Participant pickup notes'); picks.forEach((s) => L.push(`### ${s.name}`, '', s.pickup, '')); }
   L.push('## Transcript', '');
@@ -41,7 +43,7 @@ export function minutesMarkdown(m) {
     if (x.private || x.kind === 'error') continue;
     const t = new Date(x.ts).toLocaleTimeString();
     if (x.from === 'system') L.push(`*[${t}] ${oneLine(x.text)}*`, '');
-    else L.push(`**${name(x.from)}** (${roleOf(x.from)}) · ${t}`, '', x.text || '', '');
+    else L.push(`**${name(x.from)}** (${roleOf(x.from)}) · ${t}${x.late ? ' · finished after adjourning' : ''}`, '', x.text || '', '');
   }
   return L.join('\n');
 }

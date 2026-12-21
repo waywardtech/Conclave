@@ -7,18 +7,76 @@ purpose, time and result, which is usually enough to tell which of these you hav
 
 ---
 
+## Convene says an app is not ready
+
+**Symptom.** The home screen says "Not ready yet: fix this before you convene", with ✗ beside an app.
+
+**Cause.** Before a meeting starts, Conclave Studio makes one real call to each app its seats use, in the
+project folder. That app did not answer, and the card shows its own error with what to do.
+
+**Fix.** Do what the card says, then press **Check again**. Or give those seats another app. No restart is needed.
+
+---
+
+## Seats cannot read or save files in a Google Drive folder
+
+**Symptom.** Codex reports `helper_unknown_error: setup refresh had errors`, `CreateProcess … Rejected` or
+"File access failed". In version 2.3.0 a build turn could run for many minutes before failing.
+
+**Cause.** Google Drive for desktop shows your files on a virtual drive (often `G:`). Codex's Windows sandbox
+cannot work there, seen with Codex CLI 0.163.0 on 20 December 2026. The accents, spaces and curly apostrophes
+in the path are not the problem: the same names work in a folder on the PC's own disk.
+
+**Fix.** Nothing, usually. Conclave Studio notices, at setup or at the first turn that fails, and the seats work in a copy
+on this PC. The room says so and gives the reason. Files are copied both ways around every turn, so the work appears in the
+Drive folder. To switch the copy on yourself, open **Files** and press **Work in a copy on this PC…**.
+
+- **Changed on both sides.** If you and a seat change the same file at the same time, yours stays, and the
+  seat's version is put beside it under its own name.
+- **Not copied:** Google Docs, Sheets and Slides (on disk they are only links), `.git`, `node_modules` and
+  other build folders, single files over 100 MB, and anything past 500 MB or 5,000 files in all. To give seats
+  a Google Doc, export it as a file first, or paste its text under **Materials**.
+- **Where it is:** `%LOCALAPPDATA%\Conclave\work\<meeting id>\files`.
+
+---
+
 ## A seat says its app "is not signed in"
 
 **Symptom.** The seat's card and the room show, for example:
 `Codex failed (exit 1): ERROR: unexpected status 401 Unauthorized … Codex is not signed in on this computer`.
-Gemini CLI reports `Please set an Auth method`; Claude Code reports `Invalid API key · Please run /login`.
+Gemini CLI reports `Please set an Auth method`; Claude Code reports `Invalid API key · Please run /login` or
+`Not logged in · Please run /login`.
 
-**Cause.** The app is installed (so the home screen shows ✓) but has never been signed in for this
-Windows user. `--version`, which the home screen runs, does not need a sign-in; a real turn does.
-Codex takes about 15 seconds to give up, because it retries the connection five times first.
+**Cause.** The app is installed but not signed in for this Windows user, or its sign-in has expired. **The
+Claude desktop app and the `claude` command sign in separately**, so being signed in to one does not count
+for the other. Codex takes about 15 seconds to give up, because it retries the connection five times first.
 
-**Fix.** Open a terminal, run the app (`claude`, `codex` or `gemini`), complete its sign-in, and
-exit. Then press **Test** next to the app on the home screen, and **Retry** on the seat.
+**Fix.** Open a terminal and sign in: `claude auth login` for Claude Code, or run `codex` or `gemini` and
+finish the sign-in there. Then press **Check again** on the home screen, or **Retry** on the seat. Conclave
+Studio does not need a restart. If it still says the app is not signed in, compare the program named at the
+end of the error with the one your terminal runs (`where.exe claude`): there may be two copies.
+
+---
+
+## Gemini CLI says "This client is no longer supported"
+
+**Cause.** Google has stopped accepting personal Google accounts in Gemini CLI, seen with version 0.74.1 on
+20 December 2026. Signing in again does not help.
+
+**Fix.** Move the seat to **Antigravity CLI** or another app from its card. Antigravity seats read the project
+folder and deliver text, but do not build. A Google Cloud or Enterprise account still works in Gemini CLI,
+with `GOOGLE_CLOUD_PROJECT` set.
+
+---
+
+## Gemini CLI will not run in an untrusted folder
+
+**Symptom.** Gemini CLI exits with code 55 and mentions a trusted folder.
+
+**Cause.** Gemini CLI only works in folders it has been told to trust.
+
+**Fix.** Tick **Let Gemini CLI trust this folder**, on the home screen or in the room's **Settings**. It applies to the
+meeting's folder and to each call. Gemini CLI's own list of trusted folders is not changed.
 
 ---
 
@@ -62,6 +120,25 @@ path in `%APPDATA%\Conclave\config.json`:
 
 **Fix.** Raise **Time limit per talk turn** or **Per build turn** on the home screen (up to 30 and
 120 minutes). Long build tasks usually go better as several smaller **Assign…** requests.
+
+---
+
+## A vote is waiting for one seat
+
+**Cause.** The seat is still busy with a turn, or its app is slow.
+
+**Fix.** Open **Votes**. **Vote now** cancels what the seat is doing and takes its ballot. **Skip** takes the
+other ballots first, and **Leave out** then records the seat as absent. **Close vote now** counts the ballots
+that are in.
+
+---
+
+## Where are the deliveries?
+
+In `Meetings\<date> <title>` inside the project folder, or in the folder chosen under **Deliveries and
+meeting records** on the home screen. A meeting without a project folder uses `exports` in the save folder.
+Pieces a seat built itself stay where the seat put them. **Export files** writes everything again at any
+time. If you have edited a file there, your version is kept with "(edited)" in its name.
 
 ---
 

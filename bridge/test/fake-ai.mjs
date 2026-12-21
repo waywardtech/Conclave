@@ -6,9 +6,18 @@
 //   AUTHTEST in the chair's last line -> each app fails the way it does when it is not signed in
 //   LONGTEST in the chair's last line -> a long reply (tests facilitator summaries)
 //   SLOWTEST in the chair's last line -> every app takes 4 seconds (tests Stop)
+//   DELIVERTEST <title> in work assigned to one seat -> the piece, in full; HANGTEST there hangs Gemini
 // FAKE_FAIL_KIND=<kind> makes that app fail every turn (tests seats that sit out); FAKE_LEAN=1 makes
 // every app reject newer flags (tests the fallback to long-standing ones).
+// FAKE_STATE=<folder> sets an app's state while tests run, by the files in that folder:
+//   <kind>.signedout   the app answers every call the way it does when nobody has signed in
+//   <kind>.retired     Gemini CLI refuses a personal account, as Google now does
+//   <kind>.badsandbox  holds part of a path: in a folder with that path, Codex's sandbox fails and Codex carries
+//                      on regardless, as it does on Google Drive for desktop; the others say they cannot open files
+//   gemini.trust       Gemini CLI refuses a folder it was not told to trust
+//   gemini.old         this Gemini CLI has no --skip-trust
 import fs from 'node:fs';
+import path from 'node:path';
 
 const kind = process.env.FAKE_KIND || 'claude';
 const args = process.argv.slice(2);
@@ -18,6 +27,8 @@ if (process.env.FAKE_LEAN && (args.some((a) => NEW_FLAGS.includes(a)) || (kind =
   console.error(kind === 'codex' ? "error: unexpected argument '--color' found" : kind === 'gemini' ? 'Unknown argument: output-format' : "error: unknown option '--safe-mode'");
   process.exit(2);
 }
+const state = (what) => { try { return process.env.FAKE_STATE ? fs.readFileSync(path.join(process.env.FAKE_STATE, `${kind}.${what}`), 'utf8').trim() || 'yes' : null; } catch { return null; } };
+if (state('old') && args.includes('--skip-trust')) { console.error('Unknown arguments: skip-trust, skipTrust'); process.exit(1); }
 const chunks = [];
 process.stdin.on('data', (c) => chunks.push(c));
 process.stdin.on('end', async () => {
@@ -32,11 +43,23 @@ process.stdin.on('end', async () => {
     prompt = msg.message.content;
   }
   if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, args, cwd: process.cwd(), prompt }) + '\n');
+  if (state('signedout')) {
+    if (kind === 'claude') { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exit(1); }
+    console.error('ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header'); process.exit(1);
+  }
+  if (state('retired')) { console.error('This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google/authentication'); process.exit(1); }
+  if (state('trust') && !args.includes('--skip-trust')) { console.error('Gemini CLI is not running in a trusted directory. To proceed, either use `--skip-trust`, set the `GEMINI_CLI_TRUST_WORKSPACE=true` environment variable, or trust this directory in interactive mode.'); process.exit(55); }
+  const badFolder = state('badsandbox') && process.cwd().includes(state('badsandbox'));
+  if (badFolder && kind === 'codex') {
+    process.stderr.write('codex\nI’ll read the file.\nexec\n"powershell.exe" -Command "Get-Content" in X:\\folder\n exited -1 in 0ms:\nFailed to create unified exec process: helper_unknown_error: setup refresh had errors\n');
+    process.stderr.write('2026-12-21T00:21:02.393976Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: "Rejected(\\"Failed to create unified exec process: helper_unknown_error: setup refresh had errors\\")" }\n');
+    setInterval(() => {}, 1000); return; // the real one tries for minutes more
+  }
   const name = (prompt.match(/- Your name: (.+)/) || [])[1] || kind;
   const turn = prompt.split('## Your turn now')[1] || prompt.slice(-600);
   const lastChair = [...prompt.matchAll(/— [^\n:]+Chair\): ([^\n]+)/g)].at(-1)?.[1] || '';
   const json = kind === 'gemini' && args.includes('--output-format');
-  if (/HANGTEST/.test(lastChair) && kind === 'gemini') { setInterval(() => {}, 1000); return; }
+  if ((/HANGTEST/.test(lastChair) || /HANGTEST/.test(turn)) && kind === 'gemini') { setInterval(() => {}, 1000); return; }
   if (/SLOWTEST/.test(lastChair)) await new Promise((r) => setTimeout(r, 4000));
   if (/FAILTEST/.test(lastChair) && kind === 'codex') { console.error('Error: usage limit reached for your plan'); process.exit(1); }
   if (process.env.FAKE_FAIL_KIND === kind && !/called the meeting to order/.test(turn)) { console.error('ERROR: stream disconnected before completion'); process.exit(1); }
@@ -49,7 +72,16 @@ process.stdin.on('end', async () => {
   }
   const build = args.includes('acceptEdits') || args.includes('workspace-write') || args.includes('auto_edit');
   let text;
-  if (/## 🗳 BALLOT/.test(prompt)) text = /SPLIT/.test(prompt) ? `${name} votes by conscience. [[VOTE: ${(name.length % 2) + 1}]]` : `${name} backs the first option on balance. [[VOTE: 1]]`;
+  const given = /Open the file (conclave-check-\w+\.txt)/.exec(prompt), wanted = /Create a new file named (conclave-check-[\w-]+\.txt)/.exec(prompt);
+  if (given) {
+    try { text = badFolder ? 'cannot' : fs.readFileSync(given[1], 'utf8').trim(); } catch { text = 'cannot'; }
+    if (wanted && build && !badFolder) fs.writeFileSync(wanted[1], text);
+  }
+  else if (/DELIVERTEST/.test(turn)) {
+    const title = /DELIVERTEST ([^\n]+)/.exec(turn)[1].trim();
+    text = `# ${title}\n\n${Array.from({ length: 120 }, (_, i) => `beat ${i}`).join('. ')}. [[ASSET: ${title}]]`;
+  }
+  else if (/## 🗳 BALLOT/.test(prompt)) text = /SPLIT/.test(prompt) ? `${name} votes by conscience. [[VOTE: ${(name.length % 2) + 1}]]` : `${name} backs the first option on balance. [[VOTE: 1]]`;
   else if (/write your pickup note/i.test(prompt)) text = `Pickup: ${name} owes the outline; next question is the deadline.`;
   else if (/summary request/.test(prompt)) text = '- Point one\n- Point two\nAsks the group: pick a direction.';
   else if (/called the meeting to order/.test(turn)) text = `${name}, present.`;

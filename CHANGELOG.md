@@ -4,6 +4,59 @@
 
 Nothing yet.
 
+## 2.3.1 (21 December 2026): files that land where they belong
+
+Fixes from the first full production run: 18 seats, 93 minutes, a project folder on Google Drive. Its Test
+Log numbers are given in brackets.
+
+- **Project folders on Google Drive work** (Test Log 4 and 11). When an app's sandbox cannot use the chosen
+  folder, its seats work in a copy on this PC, and Conclave Studio copies files both ways around every turn.
+  Work still lands in the project folder. A file changed on both sides stays as it is there, with the seat's
+  version beside it, and anything replaced is kept. A build turn whose sandbox fails now stops at the first
+  error, with the app's own message, instead of running to the 20-minute limit. You can also switch the copy
+  on yourself, under **Files**.
+- **Setup checks that the apps are ready, not just installed** (Test Log 2, 3 and 10). **Convene** first makes
+  one real call to each app, in the chosen folder, reading and writing as its seats will. An app that is
+  signed out, over its limit or refused stops the meeting from starting, with the fix. Answers are remembered
+  for ten minutes, and what was found about a folder for 30 days; **Check again** starts over. The roll call
+  says what each app can do with the files.
+- **Signing in is explained.** The error names the program Conclave Studio runs, says that being signed in to
+  a desktop app does not count, and says that no restart is needed. **Retry** brings the seat back.
+- **Gemini CLI can use the folder you choose.** It will not start in a folder it has not been told to trust.
+  **Let Gemini CLI trust this folder** (on by default, for that folder and that call only) passes its
+  `--skip-trust` flag. Google has stopped accepting personal accounts in Gemini CLI: that error now says so,
+  and suggests Antigravity CLI.
+- **Deliveries are files** (Test Log 19). Every piece logged as an asset is written to the meeting's folder as
+  Markdown as it arrives. **Export files** writes the minutes, decisions with every ballot and reason,
+  actions, pickup notes and the latest deliveries at any time, and so does Adjourn. Superseded versions go in
+  `assets/_superseded`. A file you have edited is kept, never overwritten. The folder is
+  `Meetings/<date> <title>` in the project folder, or one folder you choose for all meetings.
+  **Download .zip** gives you the same files on any device.
+- **Asset links open the right message** (Test Log 12). An asset points to the message that holds the text,
+  not to a note about it. The same title from the same seat shows once, with its versions, and **Read**
+  opens any of them in full. Existing meetings are put right when they open.
+- **Limits that grow with the room** (Test Log 7, and part of 16). The working list holds 25 open items for up
+  to five working seats, then two more per seat up to 60, or a limit you set. Items and finished actions can
+  be archived one by one or together, and brought back. The facilitator is asked to wrap up an agenda item
+  after 12 replies plus two per working seat, 30 at most, and the room pauses for you at twice that. With 18
+  seats that is 30 and 60 replies; it used to be 72 and 144.
+- **The chair controls a vote** (Test Log 8 and 9). The banner shows ballots in, who is left and about how
+  long it will take. **Skip** takes a seat's ballot later, **Leave out** records it as absent, **Vote now**
+  cancels a busy seat's work and takes its ballot, and **Close vote now** counts what is in. No build turn
+  starts during a vote, and a seat in the middle of one no longer holds up the roll call.
+- **Adjourn means stop** (Test Log 17). Queued turns are cancelled. A reply that was already under way is kept,
+  marked "finished after adjourning", and calls on nobody else.
+- **Also fixed:**
+  - Minutes are dated in local time, not UTC.
+  - Links that apps make to files in the copy become places in the project.
+  - A reply that is only a work note shows the note instead of an empty message.
+  - Going to a message scrolls the chat, not the whole page.
+  - The Minutes window is no longer cut off, and the meeting title stays readable on mid-width screens.
+
+Not in this release, from the same Test Log: a shared canon document every seat reads in full (14 and 15),
+the word limit on @mention requests (13), actions that close when their delivery lands (18), and an agenda
+that follows the room by itself (the rest of 16).
+
 ## 2.3.0 (14 December 2026): a room that keeps working
 
 - **Conclave is now Edge Conclave Studio,** part of The Far Edge's Edge suite of tools. The room,

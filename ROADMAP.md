@@ -4,7 +4,8 @@ Plans, not promises. Each item ships only with tests and an honest entry in [TES
 
 ## Now: validation (2.1.x)
 
-- Record a signed-in Codex and Gemini CLI meeting, and fix anything the live output reveals.
+- Record a signed-in Gemini CLI meeting, with an account Google still accepts there, and fix anything the live
+  output reveals. (Codex was recorded in December 2026.)
 - Record a full Windows session from `Edge Conclave Studio.cmd`: launcher, `.cmd` apps, firewall prompt, Google
   Drive save folder, shutdown.
 - Record a physical iPhone and iPad session over the home network, including Dynamic Type.
