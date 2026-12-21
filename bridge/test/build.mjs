@@ -43,7 +43,14 @@ server.stderr.on('data', (d) => { out += d; });
 for (let i = 0; i < 50 && !out.includes(' is running: '); i++) await sleep(100);
 const api = async (p, body, method = body ? 'POST' : 'GET') => (await fetch(`${BASE}/api/${p}`, { method, headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: body ? JSON.stringify(body) : undefined })).json();
 const waitFor = async (fn, ms = 40000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(250); } return null; };
-const idle = (id) => waitFor(async () => { const m = await api(`meetings/${id}`); return !m.seats.some((s) => s.status === 'thinking') ? (await sleep(500), !(await api(`meetings/${id}`)).seats.some((s) => s.status === 'thinking') && m) : null; });
+// `busy` lasts until the last turn is checkpointed and posted; a seat stops thinking a little before that
+const idle = (id) => waitFor(async () => {
+  const still = (m) => m.busy || m.seats.some((s) => s.status === 'thinking');
+  if (still(await api(`meetings/${id}`))) return null;
+  await sleep(500);
+  const m = await api(`meetings/${id}`);
+  return still(m) ? null : m;
+});
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch();

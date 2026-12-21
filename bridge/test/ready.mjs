@@ -179,6 +179,7 @@ try {
   check('what the seats build in the copy appears in the project folder', made.length === builders && builders >= 2, `${made.join(', ')} from ${builders} builders`);
   check('nothing failed on the way', !m.transcript.some((x) => x.kind === 'error'), m.transcript.filter((x) => x.kind === 'error').map((x) => x.text).join(' | '));
   await page.click('.tab[data-tab="files"]');
+  await has('#pane', /Seats work in a copy on this PC/); // the pane says "Reading the project folder…" until the list arrives
   check('the Files tab says seats work in a copy, and where', /Seats work in a copy on this PC/.test(await text('#pane')) && (await text('#pane')).includes(copy));
 
   // ---- deliveries
