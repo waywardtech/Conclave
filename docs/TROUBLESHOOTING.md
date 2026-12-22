@@ -58,6 +58,18 @@ end of the error with the one your terminal runs (`where.exe claude`): there may
 
 ---
 
+## A seat crashed, or there was "not enough free memory"
+
+**Message.** `Codex crashed (Windows code 0xC0000409)`, or `Antigravity CLI failed (exit 2): fatal error: runtime:
+cannot allocate memory`.
+
+**Cause.** Each seat's app runs on this PC for as long as its turn takes. On one PC, a one-line answer took about
+760 MB of memory in Codex, 400 MB in Claude Code and 160 MB in Antigravity CLI. Conclave Studio starts four at a
+time, but other programs can leave too little for them. A crash can have other causes too.
+
+**Fix.** Close programs you do not need, then press **Retry** on the seat. Windows also needs free space on its own
+drive (usually C:) to extend its memory, so clear some if that drive is nearly full.
+
 ## Gemini CLI says "This client is no longer supported"
 
 **Cause.** Google has stopped accepting personal Google accounts in Gemini CLI, seen with version 0.74.1 on

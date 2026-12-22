@@ -18,13 +18,17 @@ const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 // lines that are progress chatter, not the reason something failed
 const NOISE = /^(connecting\.\.\.|reconnecting\.\.\.|loaded cached credentials\.?|data collection is disabled\.?|\[codex\]|thinking\.\.\.)/i;
 
+// Codex's log lines about the user's own connectors (MCP servers).
+// A connector that wants signing in to says nothing about whether Codex is signed in.
+const CONNECTOR = /^\S+Z\s+(ERROR|WARN)\s+(rmcp|codex_rmcp\w*|codex_mcp\w*|codex_core::mcp\w*)\b/;
+
 /** The most useful line or two of an app's error output: no colour codes, no progress chatter, no repeats. */
 export function cleanError(...texts) {
   for (const t of texts) {
     if (!t || !t.trim()) continue;
     const lines = t.replace(ANSI, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
       .map((l) => l.replace(/^(ERROR|Error|error):\s*(Reconnecting\.\.\.\s*\d+\/\d+)?\s*/, (m, a, b) => (b ? '' : m)))
-      .filter((l) => l && !NOISE.test(l) && !/^(ERROR:\s*)?Reconnecting\.\.\./i.test(l));
+      .filter((l) => l && !NOISE.test(l) && !CONNECTOR.test(l) && !/^(ERROR:\s*)?Reconnecting\.\.\./i.test(l));
     if (!lines.length) continue;
     const uniq = lines.filter((l, i) => lines.indexOf(l) === i);
     const errs = uniq.filter((l) => /error|fail|denied|unauthori|forbidden|invalid|limit|not (found|logged|signed)|please/i.test(l));
@@ -34,11 +38,16 @@ export function cleanError(...texts) {
   return '';
 }
 
-/** Why an app failed, when it is something the chair can put right: 'retired' | 'trust' | 'auth' | 'limit' | null. */
+/** Windows gives a program that crashed an exit code from 0xC0000000 up. Returns that code to show, or null. */
+export const crashCode = (code) => (code >= 0xC0000000 && code < 0xD0000000 ? `0x${code.toString(16).toUpperCase()}` : null);
+
+/** Why an app failed, when it is something the chair can put right: 'retired' | 'trust' | 'memory' | 'crash' | 'auth' | 'limit' | null. */
 export function failureReason(msg = '', raw = '') {
   // these two come first: their messages mention signing in, which would not help
   if (/no longer supported for Gemini Code Assist|migrate to the Antigravity suite/i.test(raw || msg)) return 'retired';
   if (/not running in a trusted (directory|folder|workspace)|--skip-trust|TRUST_WORKSPACE/i.test(raw || msg)) return 'trust';
+  if (/cannot allocate memory|out of memory|not enough memory|ENOMEM/i.test(msg)) return 'memory';
+  if (/crashed \(Windows code/.test(msg)) return 'crash';
   if (/401|unauthori[sz]ed|not logged in|log ?in|sign ?in|auth method|authenticat|credential|api key|missing bearer/i.test(msg)) return 'auth';
   if (/usage limit|rate limit|quota|429|resource.?exhausted|too many requests|limit reached/i.test(msg)) return 'limit';
   return null;
@@ -49,6 +58,8 @@ export function explain(p, msg = '', raw = '', bin = '') {
   switch (failureReason(msg, raw)) {
     case 'retired': return `Google no longer accepts personal Google accounts in ${p.app}. Move this seat to Antigravity CLI or another app. (A Google Cloud or Enterprise account still works, with GOOGLE_CLOUD_PROJECT set.)`;
     case 'trust': return `${p.app} does not trust this project folder, so it will not start there. Turn on “Let Gemini CLI trust this folder” (under the project folder at setup, or in Settings during a meeting), or move this seat to another app.`;
+    case 'memory': return `${msg} · This computer did not have enough free memory. Close programs you do not need, then try again.`;
+    case 'crash': return `${msg} · It stopped before it could answer. That can happen when the computer is short of memory: close programs you do not need, then try again.`;
     // every turn starts the app afresh, so a new sign-in is picked up by the next one
     case 'auth': return `${msg} · ${p.app} is not signed in on this computer: open a terminal, run \`${p.login || p.cmd}\` and sign in, then try again. Conclave Studio does not need a restart.${p.signInNote ? ` ${p.signInNote}` : ''}${bin ? ` (Conclave Studio runs ${bin}.)` : ''}`;
     case 'limit': return `${msg} · ${p.app} has hit a usage limit. Try again later, or switch this seat to another app.`;
@@ -243,8 +254,11 @@ export async function ask({ provider, prompt, model, cwd, timeoutMs, signal, con
     if (res.notFound) return { ...base, ok: false, kind: 'missing', error: `${p.app} could not be started: ${cleanError(res.stderr)}` };
     const parsed = p.parse(res, outFile);
     if (res.code !== 0 || !parsed.text) {
-      const why = parsed.error || cleanError(res.stderr, res.stdout) || 'no answer';
-      const msg = `${p.app} failed (exit ${res.code}): ${why}`, raw = `${why}\n${res.stderr}`;
+      // Codex repeats the whole prompt in its error output: what the meeting said is not why the app failed
+      const own = (s) => (prompt.trim() ? s.split(prompt.trim()).join('') : s);
+      const why = parsed.error || cleanError(own(res.stderr), own(res.stdout)) || 'no answer', crash = crashCode(res.code);
+      const msg = crash ? `${p.app} crashed (Windows code ${crash})${/memory/i.test(why) ? `: ${why}` : ''}` : `${p.app} failed (exit ${res.code}): ${why}`;
+      const raw = `${why}\n${own(res.stderr)}`;
       return { ...base, ok: false, kind: 'failed', reason: failureReason(msg, raw), error: explain(p, msg, raw, bin) };
     }
     return { ...base, ok: true, text: parsed.text };

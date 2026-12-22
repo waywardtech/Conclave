@@ -717,6 +717,7 @@ function renderTop() {
 
 function seatStatus(s) {
   if (s.status === 'thinking') return `<div class="st"><span class="spin"></span>${WORKING[s.working] || 'Thinking'}… <span data-since="${s.since}"></span></div>`;
+  if (s.held === 'line') return '<div class="st">Waiting to start: four seats at a time</div>';
   if (s.benched) return `<div class="st err">Sitting out after ${s.benched.missing ? 'its app could not be found' : 'failed turns'}: ${esc(s.benched.reason || '')}</div>`;
   if (s.status === 'error') return `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
   if (s.held) return '<div class="st">Starts its build turn when the vote closes</div>';

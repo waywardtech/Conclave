@@ -136,7 +136,7 @@ Edge Conclave Studio 2.3.1 is a working release with an honest test record.
 
 | Area | Status |
 |---|---|
-| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (395 browser and engine checks, plus unit tests) on every commit |
+| Meeting engine, formats, votes, minutes, resume, app switching, roles, flipchart | Covered by automated tests (408 browser and engine checks, plus unit tests) on every commit |
 | Claude Code | Flags checked against version 2.1.337; a real meeting (roll call and one turn) completed end to end on 6 December 2026 |
 | Codex | Signed-in meetings on Windows with Codex CLI 0.163.0 on 8 and 20 December 2026, including build turns for a project folder on Google Drive, made through a copy on the PC |
 | Gemini CLI | Flags, headless behaviour and failures checked up to version 0.74.1; a signed-in real turn is not recorded, because Google no longer accepts personal accounts there |

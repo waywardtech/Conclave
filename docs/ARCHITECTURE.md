@@ -83,7 +83,9 @@ matches the app's sandbox error, the copy is made, and the turn runs again there
    write for build turns) and `spawn.mjs` runs the app in the project folder, or in an empty work
    folder when there is none. The prompt goes in on stdin (for Antigravity CLI, wrapped as one
    stream-json message, because its `-p` flag takes the prompt as an argument). One turn per seat
-   runs at a time; turns for the same seat queue.
+   runs at a time; turns for the same seat queue. When every seat is asked together (a roll call, an open
+   floor, @everyone, a vote, pickup notes), `Engine.line()` starts four at a time, because each app can need
+   most of a gigabyte of memory.
 4. **The answer is read.** Claude Code and Gemini CLI answer in JSON; Antigravity CLI streams JSON
    events and the last `result` event carries the answer; Codex writes its final message to a file. Failures are cleaned of progress noise and explained ("not signed in: run
    `codex` once").

@@ -399,6 +399,36 @@ check('a late reply keeps what it proposed, but moves nothing on and calls no on
 check('every seat then writes only its pickup note', h.status === 'adjourned' && !h.adjourning && h.seats.every((s) => s.pickup) && /Pickup notes saved for 18 of 18/.test(h.transcript.at(-1).text), h.transcript.at(-1).text.slice(0, 120));
 check('the minutes mark the late reply', /finished after adjourning/.test(minutesMarkdown(h)));
 
+// asking every seat at once starts four apps at a time, whatever is being asked
+let active = 0, most = 0, started = 0;
+const crowd = new Engine({ store, config, askFn: async (o) => {
+  active++; started++; most = Math.max(most, active);
+  await new Promise((r) => { const t = setTimeout(r, 15); o.signal?.addEventListener('abort', () => { clearTimeout(t); r(); }); });
+  active--;
+  if (o.signal?.aborted) return { ok: false, kind: 'cancelled', error: 'Cancelled' };
+  if (nameIn(o) === 'Seat3' && /called the meeting to order/.test(turnOf(o))) return { ok: false, kind: 'failed', error: 'It fell over' };
+  return { ok: true, text: /BALLOT/.test(o.prompt) ? 'Aye. [[VOTE: 1]]' : 'Fine. [[PASS]]', ms: 15 };
+} });
+const c = crowd.create({ title: 'Crowd', styleId: 'roundtable', agenda: 'One', settings: { floor: 'open', autoRounds: 1 }, seats: eighteen.map((s) => ({ ...s, build: false })) });
+const count = async (run) => { most = 0; started = 0; await run; return `${most} at once, ${started} in all`; };
+const calling = count(crowd.convene(c.id));
+await until(() => active === 4);
+check('seats waiting for their place in a roll call say so', c.seats.filter((s) => s.held === 'line').length === 14 && c.seats.filter((s) => s.status === 'thinking').length === 4);
+const called = await calling;
+check('a roll call of 18 starts four apps at a time', called === '4 at once, 18 in all', called);
+check('a seat that fails gives its place to the next', /17 of 18 present/.test(c.transcript.at(-1).text) && !c.seats.some((s) => s.held), c.transcript.at(-1).text.slice(0, 60));
+const spoke = await count(crowd.say(c.id, 'Thoughts?')), everyone = await count(crowd.say(c.id, '@everyone, a word each.'));
+check('so do an open floor and @everyone', /^4 at once, (18|36)/.test(spoke) && /^4 at once/.test(everyone), `${spoke}; ${everyone}`);
+const balloted = await count(crowd.vote(c.id, { question: 'Go?', options: ['Aye', 'No'], visibility: 'secret' }));
+check('and a vote taken all together, with every ballot counted', balloted === '4 at once, 18 in all' && c.votes.at(-1).result.cast === 18, balloted);
+const halted = count(crowd.convene(c.id));
+await until(() => active === 4);
+crowd.stop(c.id);
+const reached = await halted;
+check('Stop in the middle of a roll call starts nobody else', /4 in all/.test(reached) && !c.seats.some((s) => s.held || s.status === 'thinking'), reached);
+const closing = await count(crowd.adjourn(c.id));
+check('and pickup notes are collected four at a time', closing === '4 at once, 18 in all' && /Pickup notes saved for 18 of 18/.test(c.transcript.at(-1).text), closing);
+
 }
 
 // ---- asking a talk meeting for written work

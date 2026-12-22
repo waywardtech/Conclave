@@ -25,6 +25,7 @@ const EXTRA_LEADS = {
   rollcall: () => 'The chair has called the meeting to order. Confirm you are present in ONE short line, in character, plus at most one sentence of opening stance. Nothing else.',
 };
 const MAX_AUTO_ROUNDS = 20;
+const AT_ONCE = 4; // AI apps started together when every seat is asked: each can need most of a gigabyte of memory
 const DELIVERY_WORDS = 30; // a shorter message that logs an asset is naming a piece of work, not delivering it
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Where seats work: the project folder, or the copy of it on this PC when an app's sandbox cannot use it. */
@@ -901,6 +902,24 @@ export class Engine {
 
   // ---- turns
 
+  /**
+   * A line for work every seat is asked for together: `await line(seat, fn)` runs `fn` once fewer than AT_ONCE
+   * others in the same line are running. With 18 apps started in one second, six failed on a 24 GB PC.
+   */
+  line(m) {
+    let free = AT_ONCE;
+    const waiting = [];
+    return async (seat, fn) => {
+      if (free) free--;
+      else {
+        seat.held = 'line'; this.changed(m);
+        await new Promise((go) => waiting.push(go)); // the seat that finishes hands its place on
+        seat.held = null; this.changed(m);
+      }
+      try { return await fn(); } finally { const next = waiting.shift(); if (next) next(); else free++; }
+    };
+  }
+
   async turn(m, seat, reason, ctx, budget = {}) {
     if (budget.ep === undefined) budget.ep = this.ep(m); // the budget is shared by one chair message's whole exchange
     const t = { m, seat, done: this.takeTurn(m, seat, reason, ctx, budget) };
@@ -1121,7 +1140,8 @@ export class Engine {
       const ep = this.ep(m);
       this.note(m, `${m.chair.name} called the meeting to order.${m.deadline ? ` Time box: ${fmtDur(m.deadline - Date.now())}.` : ''} Roll call…`);
       if (m.copyWanted) await this.useWorkCopy(m, m.copyWanted); // before the seats start, so the note comes first
-      const res = await Promise.all(seats.map((s) => this.turn(m, s, 'rollcall', {}, { left: 0, ep })));
+      const line = this.line(m);
+      const res = await Promise.all(seats.map((s) => line(s, () => this.turn(m, s, 'rollcall', {}, { left: 0, ep }))));
       if (ep !== this.ep(m)) return;
       const present = res.filter(Boolean).length;
       const mark = (v) => (v ? '✓' : '✗');
@@ -1148,7 +1168,8 @@ export class Engine {
       if (DELIVER_RE.test(text)) { budget.deliver = true; this.cannotWrite(m); }
       const targets = this.mentioned(m, text);
       // a question put to named seats gets their answers and stops there; a message to the room keeps the room working
-      if (targets.length) await Promise.all(targets.map((s) => this.turn(m, s, 'floor', {}, budget)));
+      const line = this.line(m);
+      if (targets.length) await Promise.all(targets.map((s) => line(s, () => this.turn(m, s, 'floor', {}, budget))));
       else await this.floor(m, budget);
       if (!targets.length || /@(all|everyone)\b/i.test(text)) {
         const said = m.transcript.slice(before).filter((x) => this.seatOf(m, x.from));
@@ -1254,7 +1275,7 @@ export class Engine {
     if (cont && mode !== 'open' && mode !== 'round') { seats = seats.filter((s) => s.facilitator); mode = 'round'; }
     const reason = (r) => (cont ? 'continue' : r);
     const ctx = (extra = {}) => (cont ? { ...extra, round: cont.round, of: cont.of } : extra);
-    if (mode === 'open') { await Promise.all(seats.map((s) => this.turn(m, s, reason('open'), ctx(), budget))); return; }
+    if (mode === 'open') { const line = this.line(m); await Promise.all(seats.map((s) => line(s, () => this.turn(m, s, reason('open'), ctx(), budget)))); return; }
     if (mode === 'round') {
       const order = seats.map((s) => s.name).join(' → ');
       for (const s of seats) {
@@ -1555,14 +1576,14 @@ export class Engine {
   votesIn(m) { return [...this.ballots.values()].filter((c) => c.m === m); }
 
   /**
-   * Collect the ballots of one vote: one seat at a time for a roll call, all together otherwise. A seat in the
+   * Collect the ballots of one vote: one seat at a time for a roll call, a few together otherwise. A seat in the
    * middle of other work never holds the others up: it votes when it is free, and if it is still busy long
    * after everyone else has voted it is recorded as absent. The chair can put a seat off, or close the vote.
    */
   async collect(ctl, ep) {
     const { m, vote } = ctl;
     const row = new Map(vote.roll.map((r) => [r.seatId, r]));
-    const most = vote.visibility === 'roll' ? 1 : vote.roll.length;
+    const most = vote.visibility === 'roll' ? 1 : AT_ONCE;
     const patience = (this.config.get().timeoutSec || 240) * 1000;
     const absent = (seat, reason) => { row.get(seat.id).state = 'absent'; vote.ballots.push({ seatId: seat.id, choice: null, absent: true, reason }); this.changed(m); };
     ctl.absent = absent;
@@ -1661,9 +1682,10 @@ export class Engine {
       try {
         const seats = this.available(m);
         let got = 0;
+        const line = this.line(m);
         await Promise.all(seats.map(async (s) => {
           await Promise.allSettled([...this.turning].filter((t) => t.m === m && t.seat === s).map((t) => t.done));
-          const r = await this.call(m, s, () => `${context(m, s)}\n\n${buildPickupPrompt(m, s)}`, { ep, purpose: 'pickup' });
+          const r = await line(s, () => this.call(m, s, () => `${context(m, s)}\n\n${buildPickupPrompt(m, s)}`, { ep, purpose: 'pickup' }));
           if (r.ok) { s.pickup = parseTags(r.text).clean; s.handoff = null; got++; }
         }));
         await Promise.allSettled([...this.turning].filter((t) => t.m === m).map((t) => t.done));

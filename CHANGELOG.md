@@ -46,6 +46,13 @@ Log numbers are given in brackets.
   starts during a vote, and a seat in the middle of one no longer holds up the roll call.
 - **Adjourn means stop** (Test Log 17). Queued turns are cancelled. A reply that was already under way is kept,
   marked "finished after adjourning", and calls on nobody else.
+- **Large rooms start four apps at a time.** A roll call, an open floor, @everyone, a vote taken all together and
+  the pickup notes used to start every seat's app in the same second. In an 18-seat roll call on a 24 GB PC, six
+  seats failed, one of them out of memory. Seats waiting for a place say so. With more than four seats, those that start
+  later on an open floor can see the answers already given.
+- **Errors name the right cause.** A connector (MCP server) that Codex could not sign in to was reported as Codex
+  itself being signed out. An app that crashes, or that runs out of memory, now says so and what to do. Codex
+  repeats the prompt in its error output; that text no longer reaches an error message or the diagnostics log.
 - **Also fixed:**
   - Minutes are dated in local time, not UTC.
   - Links that apps make to files in the copy become places in the project.

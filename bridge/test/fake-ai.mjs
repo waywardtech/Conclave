@@ -4,6 +4,8 @@
 //   HANGTEST in the chair's last line -> Gemini never answers (tests the time limit)
 //   FAILTEST in the chair's last line -> Codex exits 1 with a usage-limit error (tests error + Retry)
 //   AUTHTEST in the chair's last line -> each app fails the way it does when it is not signed in
+//   CONNECTORTEST in the chair's last line -> Codex exits 1 after repeating the prompt and logging a connector's sign-in error
+//   MEMORYTEST in the chair's last line -> the app fails the way Antigravity CLI does when the PC is out of memory
 //   LONGTEST in the chair's last line -> a long reply (tests facilitator summaries)
 //   SLOWTEST in the chair's last line -> every app takes 4 seconds (tests Stop)
 //   DELIVERTEST <title> in work assigned to one seat -> the piece, in full; HANGTEST there hangs Gemini
@@ -63,6 +65,12 @@ process.stdin.on('end', async () => {
   if (/SLOWTEST/.test(lastChair)) await new Promise((r) => setTimeout(r, 4000));
   if (/FAILTEST/.test(lastChair) && kind === 'codex') { console.error('Error: usage limit reached for your plan'); process.exit(1); }
   if (process.env.FAKE_FAIL_KIND === kind && !/called the meeting to order/.test(turn)) { console.error('ERROR: stream disconnected before completion'); process.exit(1); }
+  if (/CONNECTORTEST/.test(lastChair) && kind === 'codex') {
+    // Codex repeats the prompt, then logs trouble with the user's own connectors (log line captured on 21 December 2026)
+    process.stderr.write(`OpenAI Codex v0.163.0\n--------\nuser\n${prompt.trim()}\n2026-12-21T18:34:21.642845Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\\"OAuth\\", error=\\"invalid_token\\"" })\n`);
+    process.exit(1);
+  }
+  if (/MEMORYTEST/.test(lastChair)) { console.error('fatal error: runtime: cannot allocate memory'); process.exit(2); }
   if (/AUTHTEST/.test(lastChair)) {
     // captured from the real apps when they are not signed in
     if (kind === 'claude') { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })); process.exit(1); }

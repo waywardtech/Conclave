@@ -79,9 +79,9 @@ try {
   await page.waitForSelector('#fsDlg[open]');
   await page.fill('#fsPath', projects);
   await page.press('#fsPath', 'Enter');
-  await sleep(400);
+  await page.waitForFunction(() => /Empty folder/.test(document.querySelector('#fsList').textContent)); // the folder is open
   await page.click('#fsNew');
-  await sleep(600);
+  await page.waitForFunction((p) => document.querySelector('#fsPath').value === p, path.join(projects, 'ant-farm')); // and so is the new one
   await page.click('#fsOk');
   const ws = await page.inputValue('#workspace');
   check('a new project folder is created from the picker', ws === path.join(projects, 'ant-farm') && fs.existsSync(ws), ws);
