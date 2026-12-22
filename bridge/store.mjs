@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { localDay } from './bundle.mjs';
 
 const WIN = process.platform === 'win32';
 
@@ -58,7 +59,7 @@ export class Config {
     this.set({ recentFolders: list });
   }
   set(patch) {
-    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby', 'remoteAccess', 'remoteKey', 'recentFolders'];
+    const allowed = ['dataDir', 'timeoutSec', 'buildTimeoutSec', 'providers', 'chairName', 'lanLobby', 'remoteAccess', 'remoteKey', 'recentFolders', 'filesDir', 'folderChecks'];
     for (const k of allowed) if (k in patch) this.data[k] = patch[k];
     this.data.timeoutSec = Math.max(30, Math.min(1800, Number(this.data.timeoutSec) || 240));
     this.data.buildTimeoutSec = Math.max(60, Math.min(7200, Number(this.data.buildTimeoutSec) || 1200));
@@ -80,8 +81,15 @@ export class Store {
   get dir() { return this.config.get().dataDir; }
   get meetingsDir() { return path.join(this.dir, 'meetings'); }
   get minutesDir() { return path.join(this.dir, 'minutes'); }
+  /** Where the files of a meeting without a project folder go. */
+  get filesDir() { return path.join(this.dir, 'exports'); }
   /** Empty folder the AI apps run in, so they never see your own files. */
   get workDir() { return path.join(os.tmpdir(), 'conclave-work'); }
+  /** Working copies of project folders an app's sandbox cannot use: on this PC's own disk, never a synced one. */
+  get copiesDir() {
+    return process.env.CONCLAVE_COPIES
+      || (WIN ? path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'Conclave', 'work') : path.join(os.homedir(), '.cache', 'conclave', 'work'));
+  }
 
   loadAll() {
     const out = [];
@@ -128,8 +136,7 @@ export class Store {
   }
   writeMinutes(m, md) {
     fs.mkdirSync(this.minutesDir, { recursive: true });
-    const d = new Date(m.createdAt);
-    const file = path.join(this.minutesDir, `${d.toISOString().slice(0, 10)}-${slug(m.title)}-${m.id.slice(-5)}.md`);
+    const file = path.join(this.minutesDir, `${localDay(m.createdAt)}-${slug(m.title)}-${m.id.slice(-5)}.md`);
     fs.writeFileSync(file, md);
     return file;
   }

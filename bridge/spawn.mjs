@@ -83,12 +83,23 @@ export function killTree(child) {
 
 /**
  * Run one program to completion.
- * Resolves {code, stdout, stderr, timedOut, cancelled, ms, notFound}. Never rejects.
+ * `stopOn` is a pattern in its output that means it cannot succeed: the program is stopped at once and the
+ * match comes back as `stoppedOn`, instead of waiting for a time limit that may be 20 minutes away.
+ * Resolves {code, stdout, stderr, timedOut, cancelled, ms, notFound, stoppedOn}. Never rejects.
  */
-export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 180000, signal }) {
+export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 180000, signal, stopOn = null }) {
   const t0 = Date.now();
   return new Promise((resolve) => {
-    let child, timer = null;
+    let child, timer = null, stoppedOn = null, tail = '';
+    const look = (d) => {
+      if (!stopOn || stoppedOn) return;
+      tail = (tail + d.toString('utf8')).slice(-8000);
+      const hit = stopOn.exec(tail);
+      if (!hit) return;
+      stoppedOn = hit[0];
+      killTree(child);
+      setTimeout(() => finish(125), 2500).unref();
+    };
     const out = [], err = [];
     let outLen = 0, errLen = 0, timedOut = false, cancelled = false, done = false;
     const finish = (code, extra = {}) => {
@@ -96,7 +107,7 @@ export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 18000
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener?.('abort', onAbort);
-      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, cancelled, ms: Date.now() - t0, ...extra });
+      resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut, cancelled, stoppedOn, ms: Date.now() - t0, ...extra });
     };
     const onAbort = () => { cancelled = true; killTree(child); setTimeout(() => finish(130), 2500).unref(); };
     try {
@@ -107,9 +118,9 @@ export function runCli({ bin, args = [], input = '', cwd, env, timeoutMs = 18000
     timer = setTimeout(() => { timedOut = true; killTree(child); setTimeout(() => finish(124), 2500).unref(); }, timeoutMs);
     if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort); }
     child.on('error', (e) => finish(e.code === 'ENOENT' ? 127 : 126, { notFound: e.code === 'ENOENT', stderr: String(e.message || e) }));
-    child.stdout.on('data', (d) => { if (outLen < MAX_OUT) { out.push(d); outLen += d.length; } });
-    child.stderr.on('data', (d) => { if (errLen < MAX_OUT) { err.push(d); errLen += d.length; } });
-    child.on('close', (code, sig) => finish(code === null ? (timedOut ? 124 : cancelled ? 130 : 128) : code, { signal: sig }));
+    child.stdout.on('data', (d) => { if (outLen < MAX_OUT) { out.push(d); outLen += d.length; } look(d); });
+    child.stderr.on('data', (d) => { if (errLen < MAX_OUT) { err.push(d); errLen += d.length; } look(d); });
+    child.on('close', (code, sig) => finish(stoppedOn ? 125 : code === null ? (timedOut ? 124 : cancelled ? 130 : 128) : code, { signal: sig }));
     child.stdin.on('error', () => { /* the app closed its input early */ });
     child.stdin.end(input, 'utf8');
   });

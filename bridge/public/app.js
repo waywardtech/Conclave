@@ -5,7 +5,7 @@ import { renderMarkdown, escapeHtml as esc } from '/lib/markdown.js';
 import { STYLES, TEMPLATES, FLOOR_MODES, CATEGORIES, getStyle } from '/lib/styles.js';
 import { readyPersonas, getPersona, PERSONA_DISCLAIMER, PERSONA_KINDS } from '/lib/personas.js';
 import { sigilSvg } from '/lib/sigils.js';
-import { cannotWork as cannotWorkIn, LIST_CAP } from '/lib/protocol.js';
+import { cannotWork as cannotWorkIn } from '/lib/protocol.js';
 import { voiceProvider, stripMarkdown, defaultVoiceFor } from '/lib/voice/index.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -155,7 +155,7 @@ function pickPath({ mode = 'folder', title, start } = {}) {
 
 const DRAFT_KEY = 'conclave.draft';
 const emptyDraft = () => ({ templateId: null, styleId: 'roundtable', title: '', objective: '', agenda: '', workspace: '', chair: { name: '', title: '' }, seats: [], docs: [],
-  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0, autoRounds: 3 } });
+  settings: { floor: '', maxWords: 80, crossCap: 3, extraRules: '', timeBoxMin: 0, voteThreshold: 0, autoRounds: 3, listCap: 0, geminiTrust: true } });
 // the setup on the home screen survives a reload or a restart of the bridge
 const draft = Object.assign(emptyDraft(), local.get(DRAFT_KEY, {}) || {});
 let draftTimer = null;
@@ -249,6 +249,56 @@ function healthCard() {
   </div>`;
 }
 
+// ---- checking the apps before a meeting: one real call each, through the chosen project folder
+
+let READY = null; // {key, running, res}
+const seatBuilds = (s) => !!(s.build && provBuilds(s.provider) && draft.workspace);
+const readyAsk = () => {
+  const apps = [...new Set(draft.seats.map((s) => s.provider))].filter((id) => id !== 'demo').map((provider) => ({ provider, build: draft.seats.some((s) => s.provider === provider && seatBuilds(s)) }));
+  return { apps, workspace: draft.workspace || null, trust: draft.settings.geminiTrust !== false };
+};
+
+/** Check every app this meeting uses. Resolves the result, or null when the setup changed meanwhile. */
+async function runReady(again = false) {
+  const ask = readyAsk(), key = JSON.stringify(ask);
+  if (!ask.apps.length) return { ok: true, apps: [], workCopy: null };
+  READY = { key, running: Date.now(), res: null };
+  renderHome();
+  let res;
+  try { res = await post('ready', { ...ask, again }); } catch (e) { res = { ok: false, apps: [], error: e.message }; }
+  if (READY?.key !== key) return null;
+  READY = { key, res };
+  if (location.hash.startsWith('#/m/')) return null;
+  await loadState().catch(() => {});
+  readDraft(); renderHome();
+  return JSON.stringify(readyAsk()) === key ? res : null;
+}
+
+/** Gemini CLI's folder trust: a visible choice, for the chosen project folder only. */
+function trustHtml() {
+  if (!draft.workspace || !draft.seats.some((s) => s.provider === 'gemini')) return '';
+  return `<label class="check" style="margin-top:8px"><input type="checkbox" id="geminiTrust" ${draft.settings.geminiTrust !== false ? 'checked' : ''}>Let Gemini CLI trust this folder</label><p class="muted small-print" style="margin:0">Gemini CLI will not start in a folder it has not been told to trust. This trusts only this folder, only while a seat is taking its turn, and changes nothing in Gemini's own settings.</p>`;
+}
+
+function readyHtml() {
+  const ask = readyAsk();
+  if (!ask.apps.length) return '';
+  const now = READY?.key === JSON.stringify(ask) ? READY : null;
+  const names = ask.apps.map((a) => esc(provName(a.provider))).join(', ');
+  if (now?.running) return `<div class="ready" role="status"><p class="ready-head"><span class="spin"></span> Checking ${names} with one real call each${ask.workspace ? ' in the project folder' : ''}… <span data-since="${now.running}"></span></p><p class="muted small-print">This usually takes under a minute.</p></div>`;
+  if (!now) return `<div class="ready"><p class="muted small-print">Convene first checks each app with one real call${ask.workspace ? ', reading and writing a small test file in the project folder' : ''}, so nobody drops out at the roll call.</p><button class="small" id="readyBtn">Check the apps now</button></div>`;
+  const r = now.res;
+  const files = (a) => (a.copy ? 'works in a copy of the folder on this PC' : a.warn || a.read === null ? '' : `reads ✓${a.write === null ? '' : ' writes ✓'} in the project folder`);
+  return `<div class="ready ${r.ok ? '' : 'blocked'}" role="status">
+    <p class="ready-head"><b>${r.ok ? 'Every app is ready' : 'Not ready yet: fix this before you convene'}</b></p>
+    ${r.error ? `<p class="bad">${esc(r.error)}</p>` : ''}
+    <ul>${r.apps.map((a) => `<li>${a.ok ? '<span class="ok-text">✓</span>' : '<span class="err-text">✗</span>'} <b>${esc(provName(a.provider))}</b> ${a.ok ? `<span class="muted">answers${files(a) ? ` · ${files(a)}` : ''}</span>${a.warn ? `<div class="small-print">${esc(a.warn)}</div>` : ''}` : `<div class="bad">${esc(a.error)}</div>`}</li>`).join('')}</ul>
+    ${r.workCopy ? `<p class="small-print"><b>Seats will work in a copy of the project folder on this PC.</b> ${esc(r.workCopy.why)} Conclave Studio copies files both ways around every turn, so the work still lands in <code class="path">${esc(draft.workspace)}</code></p>` : ''}
+    ${r.ok ? '' : '<p class="small-print">Or give those seats another app above.</p>'}
+    <button class="small" id="readyAgain">Check again</button>
+  </div>`;
+}
+
 async function renderHome() {
   topExtra.innerHTML = '';
   document.title = 'Edge Conclave Studio';
@@ -295,6 +345,7 @@ async function renderHome() {
           <button class="small" id="pickWs" style="flex:none">Browse…</button>
           ${draft.workspace ? '<button class="small danger" id="clearWs" style="flex:none" aria-label="Clear the project folder">✕</button>' : ''}
         </div>
+        <div id="trustRow">${trustHtml()}</div>
       </div>
       <div class="card">
         <h2>Seats</h2>
@@ -342,12 +393,14 @@ async function renderHome() {
           <label>Time box (hours, 0 = none)<input id="timeBox" type="number" min="0" max="336" step="0.5" value="${tb ? +(tb / 60).toFixed(2) : 0}"></label>
           <label>Votes carry with<select id="voteThreshold"><option value="0" ${!draft.settings.voteThreshold ? 'selected' : ''}>Most votes</option><option value="0.5" ${draft.settings.voteThreshold === 0.5 ? 'selected' : ''}>More than half</option><option value="0.667" ${draft.settings.voteThreshold > 0.6 ? 'selected' : ''}>Two-thirds</option></select></label>
           <label title="After you speak, the room keeps working for this many rounds before it checks in with you. It stops sooner if a seat needs you.">Rounds before checking in<input id="autoRounds" type="number" min="1" max="20" value="${draft.settings.autoRounds ?? 3}"></label>
+          <label title="How many open items the working list holds before only the facilitator can add to it. 0 lets it grow with the room.">Working list limit (0 = automatic)<input id="listCap" type="number" min="0" max="200" value="${draft.settings.listCap || 0}"></label>
         </div>
       </div>
+      ${draft.seats.some((s) => s.provider !== 'demo') ? `<div class="card" id="readyCard"><h2>Are the apps ready?</h2>${readyHtml()}</div>` : ''}
       <div class="convene-bar">
         <span class="grow muted">${esc(style.icon)} ${esc(style.name)} · ${draft.seats.length} seat${draft.seats.length === 1 ? '' : 's'}${draft.workspace ? ' · project folder' : ''}</span>
         <button class="small" id="resetDraft" title="Clear this setup and start again">Reset</button>
-        <button class="primary" id="convene">Convene meeting</button>
+        <button class="primary" id="convene" ${READY?.running ? 'disabled' : ''}>${READY?.running ? 'Checking the apps…' : 'Convene meeting'}</button>
       </div>
     </div>
     <div>
@@ -362,6 +415,11 @@ async function renderHome() {
           <button class="small" id="pickDir" style="flex:none">Change…</button>
           ${STATE.drives.slice(0, 1).map((d) => `<button class="small" data-drive="${esc(d)}" style="flex:none">Use Google Drive</button>`).join('')}
           <button class="small" id="openDir" style="flex:none">Open folder</button>
+        </div>
+        <p class="small-print" style="margin-bottom:0"><b>Deliveries and meeting records</b><br><span class="muted">${STATE.config.filesDir ? `Every meeting's files go to <code class="path">${esc(STATE.config.filesDir)}</code>` : "Each meeting's files go to a Meetings folder inside its project folder. A meeting without a project folder uses “exports” in the save folder."}</span></p>
+        <div class="row" style="justify-content:flex-start">
+          <button class="small" id="pickFiles" style="flex:none">Choose one folder for all…</button>
+          ${STATE.config.filesDir ? '<button class="small" id="clearFiles" style="flex:none">Use the project folder</button>' : ''}
         </div>`}
         <div class="row">
           <label>Time limit per talk turn (s)<input id="timeoutSec" type="number" min="30" max="1800" value="${STATE.config.timeoutSec}"></label>
@@ -396,6 +454,8 @@ function readDraft() {
   draft.settings.timeBoxMin = Math.round((Number($('#timeBox').value) || 0) * 60);
   draft.settings.voteThreshold = Number($('#voteThreshold').value) || 0;
   draft.settings.autoRounds = Math.max(1, Math.min(20, Number($('#autoRounds').value) || 1));
+  draft.settings.listCap = Math.max(0, Math.min(200, Number($('#listCap').value) || 0));
+  if ($('#geminiTrust')) draft.settings.geminiTrust = $('#geminiTrust').checked;
   for (const el of $$('.seat-edit')) {
     const s = draft.seats[+el.dataset.i];
     if (!s) continue;
@@ -409,6 +469,12 @@ function bindHome() {
     // one facilitator at most: ticking one unticks the others, and none is fine
     if (e.target.dataset.k === 'facilitator' && e.target.checked) for (const cb of $$('.seat-edit input[data-k="facilitator"]')) if (cb !== e.target) cb.checked = false;
     readDraft(); saveDraft();
+    // another app, folder or building seat: what the last check said no longer covers this setup
+    // (updated in place: drawing the whole page again could swallow a click that is on its way to Convene)
+    if (['provider', 'build'].includes(e.target.dataset.k) || ['workspace', 'geminiTrust'].includes(e.target.id)) {
+      if ($('#readyCard')) $('#readyCard').innerHTML = `<h2>Are the apps ready?</h2>${readyHtml()}`;
+      if (e.target.id !== 'geminiTrust') $('#trustRow').innerHTML = trustHtml();
+    }
   };
   app.onclick = async (e) => {
     const b = e.target.closest('button, #openLogs');
@@ -428,6 +494,9 @@ function bindHome() {
     if (b.id === 'clearWs') { readDraft(); draft.workspace = ''; saveDraft(); renderHome(); return; }
     if (b.id === 'addLocal') { readDraft(); const files = await pickPath({ mode: 'files', title: 'Add files from this PC', start: draft.workspace || '' }); if (files?.length) { files.forEach((p) => draft.docs.push({ name: p.split(/[\\/]/).pop(), path: p })); saveDraft(); renderHome(); } return; }
     if (b.id === 'addLink') { readDraft(); const u = $('#docLink').value.trim(); if (!/^https?:\/\//i.test(u)) return toast('Links start with http:// or https://', true); draft.docs.push({ name: u, url: u }); saveDraft(); renderHome(); return; }
+    if (b.id === 'readyBtn' || b.id === 'readyAgain') { readDraft(); await runReady(b.id === 'readyAgain'); return; }
+    if (b.id === 'pickFiles') { const p = await pickPath({ mode: 'folder', title: 'Folder for deliveries and meeting records', start: STATE.config.filesDir || STATE.config.dataDir }); if (p) await saveConfig({ filesDir: p }); return; }
+    if (b.id === 'clearFiles') { await saveConfig({ filesDir: null }); return; }
     if (b.id === 'pickDir') { const p = await pickPath({ mode: 'folder', title: 'Save meetings in…', start: STATE.config.dataDir }); if (p) await saveConfig({ dataDir: p }); return; }
     if (b.id === 'addPaste') { readDraft(); const t = $('#docPaste').value.trim(); if (t) { draft.docs.push({ name: `Pasted text ${draft.docs.length + 1}`, content: t }); saveDraft(); renderHome(); } return; }
     if (b.id === 'recheck') { b.disabled = true; b.textContent = 'Checking…'; STATE.health = await post('check'); readDraft(); renderHome(); return; }
@@ -440,17 +509,25 @@ function bindHome() {
       if (/^https?:\/\//i.test(link)) draft.docs.push({ name: link, url: link });
       if (!draft.seats.length) return toast('Add at least one seat', true);
       if (draft.seats.some((s) => s.build) && !draft.workspace && !confirm('Some seats are marked "Can build", but there is no project folder, so they can only talk. Convene anyway?')) return;
-      const missing = draft.seats.filter((s) => STATE.health?.[s.provider] && !STATE.health[s.provider].ok);
-      if (missing.length && !confirm(`${[...new Set(missing.map((s) => provName(s.provider)))].join(', ')} did not pass the check. Convene anyway?`)) return;
-      b.disabled = true;
+      saveDraft();
+      const ready = await runReady();
+      if (!ready) { if (!location.hash.startsWith('#/m/')) toast('The setup changed while the apps were being checked. Press Convene again.', true); return; }
+      if (!ready.ok) {
+        // the fix is on the card, right above this button: show it, rather than a message that covers the button
+        $('#readyCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('#readyAgain')?.focus({ preventScroll: true });
+        return;
+      }
+      const go = $('#convene'); // the page was drawn again after the check
+      if (go) go.disabled = true;
       try {
         if (draft.chair.name) post('config', { chairName: draft.chair.name }).catch(() => {});
-        const { id } = await post('meetings', { ...draft, workspace: draft.workspace || null, seats: draft.seats.map(({ _ph, ...s }) => s) });
+        const { id } = await post('meetings', { ...draft, workspace: draft.workspace || null, workCopy: ready.workCopy || undefined, seats: draft.seats.map(({ _ph, ...s }) => s) });
         // keep the format, seats and settings for next time; the subject and its materials were this meeting's
         Object.assign(draft, { title: '', objective: '', docs: [], workspace: '', templateId: null });
         local.set(DRAFT_KEY, draft);
         location.hash = `#/m/${id}`;
-      } catch (err) { b.disabled = false; toast(err.message, true); }
+      } catch (err) { if (go) go.disabled = false; toast(err.message, true); }
     }
   };
   $('#styleId').onchange = (e) => { e.stopPropagation(); readDraft(); applyStyleDefaults(getStyle(draft.styleId)); draft.seats.forEach((s) => { s.build = !!getStyle(draft.styleId).build; }); saveDraft(); renderHome(); };
@@ -594,7 +671,7 @@ function renderTop() {
   const open = M.status === 'open';
   const busy = running();
   const notifyOn = canNotify() && local.get(NOTIFY_KEY) && Notification.permission === 'granted';
-  const sig = JSON.stringify([M.title, M.status, M.styleId, M.settings.floor, autoRead, busy, notifyOn, STATE.remote]);
+  const sig = JSON.stringify([M.title, M.status, M.styleId, M.settings.floor, autoRead, busy, notifyOn, STATE.remote, !!M.adjourning]);
   if (sig === sigs.top) return;
   sigs.top = sig;
   const menuOpen = document.body.classList.contains('menu-open');
@@ -609,12 +686,13 @@ function renderTop() {
     <div class="actions" id="actions">
     <select id="floorSel" title="Who answers when you speak without @mentioning anyone" aria-label="Floor">${Object.entries(FLOOR_MODES).map(([k, v]) => `<option value="${k}" ${M.settings.floor === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
     <button id="voteBtn">🗳 Vote</button>
-    <button id="readBtn" title="Read new replies aloud">${autoRead ? '🔊 Auto-read on' : '🔈 Auto-read'}</button>
-    ${canNotify() ? `<button id="notifyBtn" title="Notify me when a seat replies while this page is in the background">${notifyOn ? '🔔 Notifications on' : '🔕 Notify me'}</button>` : ''}
+    <button id="readBtn" title="Read new replies aloud (${autoRead ? 'on' : 'off'})" aria-label="${autoRead ? 'Auto-read on' : 'Auto-read'}">${autoRead ? '🔊<span class="lbl"> Auto-read on</span>' : '🔈<span class="lbl"> Auto-read</span>'}</button>
+    ${canNotify() ? `<button id="notifyBtn" title="Notify me when a seat replies while this page is in the background (${notifyOn ? 'on' : 'off'})" aria-label="${notifyOn ? 'Notifications on' : 'Notify me'}">${notifyOn ? '🔔<span class="lbl"> Notifications on</span>' : '🔕<span class="lbl"> Notify me</span>'}</button>` : ''}
     <button id="minutesBtn">Minutes</button>
+    <button id="exportBtn" title="Write the minutes, decisions, actions, pickup notes and every delivery to this meeting's folder, now">Export files</button>
     <button id="settingsBtn" title="Title, time box, words per turn, voting rule">Settings</button>
     <button id="reuseBtn" title="Start a new meeting with the same format, seats and settings">Reuse setup</button>
-    ${open ? '<button id="endBtn" class="danger">Adjourn</button>' : '<button id="resumeBtn" class="primary">Resume</button>'}
+    ${M.adjourning ? '<button id="endBtn" class="danger" disabled title="Waiting for replies that were already under way, then for the pickup notes">Adjourning…</button>' : open ? '<button id="endBtn" class="danger">Adjourn</button>' : '<button id="resumeBtn" class="primary">Resume</button>'}
     <button id="menuClose" class="more-close">Cancel</button>
     </div>`;
   if (menuOpen) document.body.classList.add('menu-open');
@@ -630,16 +708,19 @@ function renderTop() {
   $('#readBtn').onclick = () => { autoRead = !autoRead; if (!autoRead) stopReading(); renderTop(); };
   $('#notifyBtn') && ($('#notifyBtn').onclick = toggleNotify);
   $('#minutesBtn').onclick = openMinutes;
+  $('#exportBtn').onclick = exportFiles;
   $('#settingsBtn').onclick = openSettings;
   $('#reuseBtn').onclick = reuseSetup;
-  $('#endBtn') && ($('#endBtn').onclick = () => { if (confirm('Adjourn? Each seat writes a pickup note, and the minutes are saved.')) post(`meetings/${M.id}/adjourn`); });
+  $('#endBtn') && ($('#endBtn').onclick = () => { if (confirm('Adjourn? Queued turns stop. A seat in the middle of a turn finishes it, and its reply is marked. Then each seat writes a pickup note, and the minutes and every delivery are saved as files.')) post(`meetings/${M.id}/adjourn`).catch((err) => toast(err.message, true)); });
   $('#resumeBtn') && ($('#resumeBtn').onclick = () => post(`meetings/${M.id}/convene`));
 }
 
 function seatStatus(s) {
   if (s.status === 'thinking') return `<div class="st"><span class="spin"></span>${WORKING[s.working] || 'Thinking'}… <span data-since="${s.since}"></span></div>`;
+  if (s.held === 'line') return '<div class="st">Waiting to start: four seats at a time</div>';
   if (s.benched) return `<div class="st err">Sitting out after ${s.benched.missing ? 'its app could not be found' : 'failed turns'}: ${esc(s.benched.reason || '')}</div>`;
   if (s.status === 'error') return `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
+  if (s.held) return '<div class="st">Starts its build turn when the vote closes</div>';
   const hand = M.hands.includes(s.id);
   return `<div class="st">${s.muted ? 'Muted: still in the room and following along, but does not speak' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${fmtElapsed(Math.round(s.lastMs / 1000))}` : 'Ready'}</div>`;
 }
@@ -656,7 +737,7 @@ function renderSeats() {
   const lastErr = (s) => M.transcript.findLast((x) => x.kind === 'error' && x.seatId === s.id && x.retry && !x.retried);
   const seats = M.seats.filter((s) => !s.removed);
   const gone = M.seats.filter((s) => s.removed);
-  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.stance, s.usualRole, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, s.work, lastErr(s)?.id]), gone.map((s) => s.id), M.hands, !!M.workspace, STATE.health]);
+  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.stance, s.usualRole, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, s.work, s.held, lastErr(s)?.id]), gone.map((s) => s.id), M.hands, !!M.workspace, STATE.health]);
   if (sig !== sigs.seats) {
     sigs.seats = sig;
     const el = $('#seats');
@@ -701,13 +782,15 @@ function changedHtml(x) {
   </details>`;
 }
 
+const lateHtml = (x) => (x.late ? ' <span class="pill late" title="This turn was already under way when you adjourned. What it proposed or delivered is kept, and it started no new turns.">finished after adjourning</span>' : '');
+
 function msgHtml(x) {
   const names = M.seats.map((s) => s.name).concat(M.chair.name);
   if (x.from === 'system' && x.kind === 'error') {
     return `<div class="msg error" data-id="${x.id}">⚠ ${esc(x.text)} ${x.retry && !x.retried ? `<button class="small" data-retry="${x.id}">Retry</button>` : ''}</div>`;
   }
   if (x.from === 'system') return `<div class="msg system" data-id="${x.id}">${renderMarkdown(x.text)}</div>`;
-  if (x.kind === 'pass') return `<div class="msg pass" data-id="${x.id}">${esc(x.text)}${changedHtml(x)}</div>`;
+  if (x.kind === 'pass') return `<div class="msg pass" data-id="${x.id}">${esc(x.text)}${lateHtml(x)}${changedHtml(x)}</div>`;
   const seat = seatOf(x.from);
   const isChair = x.from === 'chair';
   const long = (x.text || '').split(/\s+/).length > 120;
@@ -716,7 +799,7 @@ function msgHtml(x) {
   return `<div class="msg ${isChair ? 'chair' : ''}" data-id="${x.id}">
     <div class="mhead">${isChair ? `<span class="ava" style="background:var(--accent)">${esc(M.chair.name[0] || 'C')}</span>` : avatar(seat)}
       <b>${esc(nameOf(x.from))}</b><span>${esc(isChair ? M.chair.title : seat?.role || '')}</span>
-      <span>· ${new Date(x.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${x.ms ? ` · ${fmtElapsed(Math.round(x.ms / 1000))}` : ''}${x.kind === 'ballot' ? ' · ballot' : ''}</span>
+      <span>· ${new Date(x.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${x.ms ? ` · ${fmtElapsed(Math.round(x.ms / 1000))}` : ''}${x.kind === 'ballot' ? ' · ballot' : ''}</span>${lateHtml(x)}
       <span class="mtools"><button class="small" data-read="${x.id}" title="Read aloud" aria-label="Read aloud">🔈</button><button class="small" data-copy="${x.id}" title="Copy" aria-label="Copy">⧉</button></span></div>
     ${x.summary && !open ? `<div class="kp"><b>Key points</b>${renderMarkdown(x.summary)}</div>` : ''}
     <div class="md ${long && !open ? 'clamp' : ''}">${body}</div>
@@ -725,7 +808,7 @@ function msgHtml(x) {
   </div>`;
 }
 
-const msgSig = (x) => [x.kind, x.text, x.summary || '', x.retried ? 1 : 0, x.reverted ? 1 : 0, expanded.has(x.id) ? 1 : 0, x.changed?.length || 0, x.from === 'chair' ? M.chair.name : seatOf(x.from)?.name || '', seatOf(x.from)?.role || ''].join('\u0001');
+const msgSig = (x) => [x.kind, x.late ? 1 : 0, x.text, x.summary || '', x.retried ? 1 : 0, x.reverted ? 1 : 0, expanded.has(x.id) ? 1 : 0, x.changed?.length || 0, x.from === 'chair' ? M.chair.name : seatOf(x.from)?.name || '', seatOf(x.from)?.role || ''].join('\u0001');
 const htmlToEl = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
 /** Keyed rendering: unchanged messages keep their DOM node, so selections and open details survive. */
@@ -804,7 +887,7 @@ async function toggleNotify() {
 }
 
 function sideSig() {
-  const pick = { board: [M.pages, M.page, viewPage, boardDirty], work: [M.seats, M.actions], files: [filesData, M.fileNotes], agenda: M.agenda, list: M.list, actions: M.actions, motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
+  const pick = { board: [M.pages, M.page, viewPage, boardDirty], work: [M.seats, M.actions], files: [filesData, M.fileNotes, M.workCopy], agenda: M.agenda, list: [M.list, M.listCap, showAside], actions: [M.actions, showAside], motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
   return JSON.stringify([sideTab, pick, M.seats.map((s) => s.name), STATE.remote]);
 }
 
@@ -867,14 +950,58 @@ function filesHtml() {
     const st = f.note ? `<span class="fstate ${esc(f.note.status.toLowerCase().replace(/\s+/g, '-'))}" title="Set by ${esc(nameOf(f.note.by))}">${esc(f.note.status)}</span>` : '';
     return `<tr><td class="p">${esc(f.path)} ${st}</td><td>${who}</td><td class="st">${ago(f.mtime)}</td></tr>`;
   }).join('');
+  const wc = M.workCopy;
   return `<p class="muted small-print" style="margin-top:0">Everything in the project folder, newest first: who changed it last in this meeting, and the state the facilitator has recorded with [[FILE]]. Ask the facilitator about any of it.</p>
-    ${STATE.remote ? '' : '<div class="row" style="justify-content:flex-start"><button class="small" data-openws="1" style="flex:none">Open folder</button></div>'}
+    ${wc ? `<p class="small-print copynote"><b>Seats work in a copy on this PC.</b> ${esc(wc.why || '')} Files are copied both ways around every turn${wc.synced ? `, last ${ago(wc.synced)}` : ''}.<br><code class="path">${esc(wc.dir)}</code></p>` : ''}
+    <div class="row" style="justify-content:flex-start">${STATE.remote ? '' : `<button class="small" data-openws="1" style="flex:none">Open folder</button>${wc ? '<button class="small" data-openws="copy" style="flex:none">Open the copy</button>' : ''}`}${wc ? '' : '<button class="small" id="useCopy" style="flex:none" title="For a cloud drive folder that seats cannot read or write">Work in a copy on this PC…</button>'}</div>
     ${rows ? `<table class="files-table"><tbody>${rows}</tbody></table>` : '<p class="muted">The folder is empty so far.</p>'}${filesData.files.length >= 400 ? '<p class="muted small-print">Showing the first 400 files.</p>' : ''}`;
 }
 
+let showAside = false; // archived items are shown on the List and Actions tabs
+
+/** The clear-up buttons above the working list and the actions. */
+function clearUpHtml(key) {
+  const all = M[key];
+  const open = all.filter((i) => !i.done).length, closed = all.filter((i) => i.done && !i.archived).length, aside = all.filter((i) => i.archived).length;
+  if (!all.length) return '';
+  return `<div class="row clearup" style="justify-content:flex-start">
+    ${closed ? `<button class="small" data-archive="${key}:closed" style="flex:none" title="Take finished and merged items off this list. They stay in the minutes.">Archive ${closed} closed</button>` : ''}
+    ${open ? `<button class="small" data-archive="${key}:open" style="flex:none" title="Set every open item aside, to start fresh">Archive all open…</button>` : ''}
+    ${aside ? `<button class="small" data-aside="1" style="flex:none">${showAside ? 'Hide' : 'Show'} ${aside} archived</button>` : ''}
+  </div>`;
+}
+
+const VOTE_STATE = { waiting: 'Waiting its turn', asking: 'Voting now…', busy: 'Busy with other work: votes when it is free', later: 'Skipped for now: votes last', in: 'Voted', absent: 'Absent' };
+/** How a vote that is being taken stands: ballots in, seats left, and roughly how long it will take. */
+function voteProgress(v) {
+  const roll = v.roll || [], left = roll.filter((r) => !['in', 'absent'].includes(r.state));
+  const timed = roll.filter((r) => r.ms);
+  const each = timed.length ? timed.reduce((n, r) => n + r.ms, 0) / timed.length : 0;
+  // how long a busy seat will take is anyone's guess, so only the seats that can vote now are counted
+  const free = left.filter((r) => r.state !== 'busy').length, secs = Math.round((v.visibility === 'roll' ? each * free : each) / 1000);
+  const eta = free && secs >= 5 ? (v.visibility === 'roll' ? `about ${fmtElapsed(secs)} to go` : `about ${fmtElapsed(secs)} a ballot`) : '';
+  return { roll, left, cast: roll.filter((r) => r.state === 'in').length, eta };
+}
+function openVoteHtml(v) {
+  const p = voteProgress(v);
+  const row = (r) => {
+    const done = ['in', 'absent'].includes(r.state);
+    const now = r.state === 'busy' ? `<button class="small" data-votenow="${v.id}:${r.seatId}" title="Cancel what it is doing and take its ballot now">Vote now</button>` : '';
+    const skip = `<button class="small" data-voteskip="${v.id}:${r.seatId}" title="${r.state === 'later' ? 'Leave this seat out of the vote: it is recorded as absent' : 'Take the other ballots first. Press again to leave this seat out.'}">${r.state === 'later' ? 'Leave out' : 'Skip'}</button>`;
+    return `<li class="r-${r.state}"><span class="grow"><b>${esc(nameOf(r.seatId))}</b><small>${VOTE_STATE[r.state] || ''}${r.state === 'in' && r.ms ? ` in ${fmtElapsed(Math.round(r.ms / 1000))}` : ''}</small></span>${done ? '' : now + skip}</li>`;
+  };
+  return `<li class="openvote"><div class="grow"><b>${esc(v.question)}</b><small>${p.cast} of ${p.roll.length} in${p.eta ? ` · ${p.eta}` : ''}</small>
+    <ul class="roll">${p.roll.map(row).join('')}</ul>
+    <button class="small danger" data-voteclose="${v.id}" title="Count the ballots that are in. Everyone else is recorded as absent.">Close vote now</button></div></li>`;
+}
+
+/** Where an asset's file is: the last few parts of its path, which is what tells files apart. */
+const fileNote = (a) => (a.file ? `<br><span title="${esc(a.file)}">📄 ${esc(a.file.split(/[\\/]/).slice(-2).join('/'))}</span>` : '');
+
 function renderSide() {
   const openActs = M.actions.filter((a) => !a.done).length;
-  const counts = { board: (M.pages || []).length || (M.board ? '•' : ''), work: '', files: '', agenda: M.agenda.length, list: M.list.length, actions: openActs ? `${openActs}/${M.actions.length}` : M.actions.length, motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
+  const shown = (key) => M[key].filter((i) => !i.archived).length;
+  const counts = { board: (M.pages || []).length || (M.board ? '•' : ''), work: '', files: '', agenda: M.agenda.length, list: shown('list'), actions: openActs ? `${openActs}/${shown('actions')}` : shown('actions'), motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
   const labels = { board: 'Flipchart', work: 'Work', files: 'Files', agenda: 'Agenda', list: 'List', actions: 'Actions', motions: 'Motions', votes: 'Votes', assets: 'Assets' };
   const tsig = JSON.stringify([sideTab, counts]);
   if (tsig !== sigs.tabs) {
@@ -900,26 +1027,36 @@ function renderSide() {
   if (sideTab === 'work') { pane.innerHTML = workHtmlAll(); fixAvatars(pane); return; }
   if (sideTab === 'files') { pane.innerHTML = filesHtml(); return; }
   const item = (it, key, extra = '') => `<li class="${it.done ? 'done' : ''}"><input type="checkbox" data-toggle="${key}:${it.id}" ${it.done ? 'checked' : ''} aria-label="Done"><span class="grow">${esc(it.text)}<small>${esc(nameOf(it.by || 'chair'))}${extra}</small></span></li>`;
+  // items keep their numbers when others are archived, because seats refer to them by number
+  const listed = (key, line) => M[key].map((i, n) => ({ i, n })).filter(({ i }) => showAside || !i.archived).map(({ i, n }) => (i.archived
+    ? `<li class="aside"><span class="grow">${n + 1}. ${esc(i.text)}<small>${i.archivedOpen ? 'Set aside while open' : 'Closed'}</small></span><button class="small" data-restore="${key}:${i.id}">Bring back</button></li>`
+    : `${item({ ...i, text: `${n + 1}. ${i.text}` }, key, line(i)).replace(/<\/li>$/, '')}<button class="small quiet" data-setaside="${key}:${i.id}" title="Take it off this list. It stays in the record and can come back.">Archive</button></li>`)).join('');
   if (sideTab === 'agenda') pane.innerHTML = `<ul class="items">${M.agenda.map((a) => item({ ...a, by: 'chair' }, 'agenda')).join('') || '<li class="muted">No agenda yet.</li>'}</ul><div class="row" style="margin-top:8px"><input id="newAgenda" placeholder="Add an agenda item" enterkeyhint="done"><button class="small" id="addAgenda" style="flex:none">Add</button></div>`;
   if (sideTab === 'list') {
     const open = M.list.filter((i) => !i.done).length;
-    const head = M.list.length ? `<p class="small-print muted" style="margin-top:0">${open} open${open >= LIST_CAP ? ` · full: only the facilitator can add until some are merged or closed` : ''}</p>` : '';
+    const head = M.list.length ? `<p class="small-print muted" style="margin-top:0">${open} open, room for ${M.listCap}${open >= M.listCap ? ' · full: only the facilitator can add until some are merged, closed or archived, or you raise the limit in Settings' : ''}</p>${clearUpHtml('list')}` : '';
     const also = (i) => `${i.also?.length ? ` · also: ${i.also.map(nameOf).join(', ')}` : ''}${i.mergedInto ? ` · merged into ${M.list.findIndex((x) => x.id === i.mergedInto) + 1}` : ''}`;
-    pane.innerHTML = `${head}<ul class="items">${M.list.map((i, n) => item({ ...i, text: `${n + 1}. ${i.text}` }, 'list', also(i))).join('') || '<li class="muted">Seats add items with [[PROPOSE: …]].</li>'}</ul>`;
+    pane.innerHTML = `${head}<ul class="items">${listed('list', also) || `<li class="muted">${M.list.length ? 'Everything here is archived.' : 'Seats add items with [[PROPOSE: …]].'}</li>`}</ul>`;
   }
   const ownerNote = (i) => { if (!i.owner) return ` · no owner yet${i.from ? ` (was ${nameOf(i.from)})` : ''}`; const why = cannotWork(M.seats.find((s) => s.id === i.owner)); return ` · owner: ${nameOf(i.owner)}${why ? ` ⚠ ${why}` : ''}`; };
-  if (sideTab === 'actions') pane.innerHTML = `<ul class="items">${M.actions.map((i, n) => item({ ...i, text: `${n + 1}. ${i.text}` }, 'actions', `${ownerNote(i)}${i.done && i.doneBy ? ` · closed by ${nameOf(i.doneBy)}` : ''}`)).join('') || '<li class="muted">Seats propose actions with [[ACTION: @Name — task]]. The facilitator chases them.</li>'}</ul>`;
+  if (sideTab === 'actions') pane.innerHTML = `${clearUpHtml('actions')}<ul class="items">${listed('actions', (i) => `${ownerNote(i)}${i.done && i.doneBy ? ` · closed by ${nameOf(i.doneBy)}` : ''}`) || `<li class="muted">${M.actions.length ? 'Everything here is archived.' : 'Seats propose actions with [[ACTION: @Name — task]]. The facilitator chases them.'}</li>`}</ul>`;
   if (sideTab === 'motions') pane.innerHTML = `<ul class="items">${M.motions.map((o) => `<li><span class="grow">${esc(o.text)}<small>${esc(nameOf(o.by))} · ${esc(o.status)}</small></span>${o.status === 'tabled' ? `<button class="small" data-putvote="${o.id}">Put to vote</button>` : ''}</li>`).join('') || '<li class="muted">Seats move motions with [[MOTION: …]].</li>'}</ul>`;
   if (sideTab === 'votes') {
     pane.innerHTML = `<ul class="items">${M.votes.slice().reverse().map((v) => {
-      const state = v.status === 'open' ? `Voting… ${v.ballots.length} in` : v.status === 'cancelled' ? 'Cancelled' : esc(v.options.map((o, i) => `${o}: ${v.result?.scores?.[i] ?? 0}`).join(' · ')) + (v.carried ? ` · carried: ${esc(v.winner)}` : ' · no decision');
+      if (v.status === 'open' && v.roll) return openVoteHtml(v);
+      const state = v.status === 'open' ? 'Counting…' : v.status === 'cancelled' ? 'Cancelled' : esc(v.options.map((o, i) => `${o}: ${v.result?.scores?.[i] ?? 0}`).join(' · ')) + (v.carried ? ` · carried: ${esc(v.winner)}` : ' · no decision') + (v.absent?.length ? `<br>Absent: ${esc(v.absent.map(nameOf).join(', '))}` : '');
       return `<li><span class="grow"><b>${esc(v.question)}</b>${v.round > 1 ? ` <span class="pill">ballot ${v.round}</span>` : ''}<small>${state}</small></span>${(v.status === 'closed' && !v.carried) || v.status === 'cancelled' ? `<button class="small" data-reballot="${v.id}">Ballot again</button>` : ''}</li>`;
     }).join('') || '<li class="muted">Use 🗳 Vote to open a ballot.</li>'}</ul>`;
   }
   if (sideTab === 'assets') {
     const folder = M.workspace ? `<p class="small-print" style="margin-top:0"><span class="muted">Project folder</span><br><code class="path">${esc(M.workspace)}</code></p>` : '';
     const buttons = `<div class="row" style="justify-content:flex-start">${M.workspace && !STATE.remote ? '<button class="small" data-openws="1" style="flex:none">Open folder</button>' : ''}${STATE.remote ? '' : '<button class="small" id="addMat" style="flex:none">Share files from this PC…</button>'}</div>`;
-    pane.innerHTML = `${folder}${buttons}<ul class="items">${M.assets.map((a) => `<li><span class="grow"><a href="#" data-goto="${a.msgId}">${esc(a.title)}</a><small>${esc(nameOf(a.from))} · ${a.words || 0} words</small></span></li>`).join('') || '<li class="muted">Seats log deliverables with [[ASSET: title]].</li>'}</ul>
+    const exports = M.assets.length ? `<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="small" data-export="1" style="flex:none" title="Write the minutes, decisions, actions, pickup notes and every delivery to this meeting's folder, now">Export files</button><a class="btnlink" href="/api/meetings/${M.id}/bundle.zip" download><button class="small" type="button">Download .zip</button></a></div>` : '';
+    const assetRow = (a) => {
+      const n = a.versions?.length || 1;
+      return `<li><span class="grow"><a href="#" data-goto="${a.msgId}" title="Go to the message that delivered this">${esc(a.title)}</a>${n > 1 ? ` <span class="pill">version ${n}</span>` : ''}<small>${esc(nameOf(a.from))}${a.loggedBy ? `, logged by ${esc(nameOf(a.loggedBy))}` : ''} · ${a.words || 0} words${fileNote(a)}</small></span>${a.msgId ? `<button class="small" data-readasset="${a.id}">Read</button>` : ''}</li>`;
+    };
+    pane.innerHTML = `${folder}${buttons}<ul class="items">${M.assets.map(assetRow).join('') || '<li class="muted">Work you assign, and anything a seat logs with [[ASSET: title]], is listed here and saved as a file.</li>'}</ul>${exports}
       ${M.docs?.length ? `<h3>Materials</h3><ul class="items">${M.docs.map((d) => `<li><span class="grow">${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name)}${d.kind === 'link' && /^https?:/i.test(d.url) ? `<small><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url)}</a></small>` : d.chars ? `<small>${d.chars.toLocaleString()} characters</small>` : ''}</span></li>`).join('')}</ul>` : ''}`;
   }
 }
@@ -935,7 +1072,7 @@ function renderStatus() {
   if (progress !== null) bits.push(`<span class="bar"><i style="width:${progress}%"></i></span> ${progress}%`);
   if (M.deadline) bits.push(`⏱ <b data-deadline="${M.deadline}">${M.deadline > Date.now() ? fmtLeft(M.deadline - Date.now()) + ' left' : 'time is up'}</b>`);
   if (M.statusLine) bits.push(`“${esc(M.statusLine)}”`);
-  if (M.workspace) bits.push(`📁 ${STATE.remote ? `<span title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</span>` : `<a href="#" data-openws="1" title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</a>`}${M.checkpoints ? ` · ${M.checkpoints} checkpoints` : ''}`);
+  if (M.workspace) bits.push(`📁 ${STATE.remote ? `<span title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</span>` : `<a href="#" data-openws="1" title="${esc(M.workspace)}">${esc(M.workspace.split(/[\\/]/).pop())}</a>`}${M.workCopy ? ` <span title="${esc(`Seats work in a copy on this PC. ${M.workCopy.why || ''}`)}">(copy on this PC)</span>` : ''}${M.checkpoints ? ` · ${M.checkpoints} checkpoints` : ''}`);
   if (M.lastDecision?.carried) bits.push('✔ ' + esc(M.lastDecision.text.slice(-90)));
   const asks = (M.asks || []).filter((a) => a.open).length;
   if (asks) bits.push(`<span class="needwarn">✋ ${asks} waiting on you</span>`);
@@ -960,11 +1097,17 @@ function renderStatus() {
 function renderNeeds() {
   const asks = (M.asks || []).filter((a) => a.open);
   const paused = !running() && M.paused && M.paused.reason !== 'ask' && M.status === 'open' ? M.paused : null;
-  const sig = JSON.stringify([asks.map((a) => a.id), paused?.ts, running()]);
+  const vote = M.votes.find((v) => v.status === 'open' && v.roll);
+  const sig = JSON.stringify([asks.map((a) => a.id), paused?.ts, running(), vote?.id, vote?.roll]);
   if (sig === sigs.needs) return;
   sigs.needs = sig;
   const el = $('#needs');
   const rows = asks.map((a) => `<div class="need"><span class="grow"><b class="why">Needs your decision</b><b>${esc(nameOf(a.from))}</b> asks: ${esc(a.text)}</span><button class="small primary" data-answer="${a.id}" title="Reply to ${esc(nameOf(a.from))} in the message box">Answer</button><button class="small" data-askdone="${a.id}" title="Close this without answering">Not now</button></div>`);
+  if (vote) {
+    const p = voteProgress(vote);
+    const who = p.left.slice(0, 3).map((r) => `${esc(nameOf(r.seatId))}${r.state === 'asking' ? ' (voting now)' : r.state === 'busy' ? ' (busy)' : ''}`).join(', ');
+    rows.push(`<div class="need"><span class="grow"><b class="why">Vote in progress</b>${p.cast} of ${p.roll.length} ballots in${p.eta ? `, ${p.eta}` : ''}.${who ? ` Still to come: ${who}${p.left.length > 3 ? ` and ${p.left.length - 3} more` : ''}.` : ''}</span><button class="small" data-showtab="votes">See ballots</button><button class="small" data-voteclose="${vote.id}" title="Count the ballots that are in. Everyone else is recorded as absent.">Close vote now</button></div>`);
+  }
   if (paused?.reason === 'drift') rows.push(`<div class="need"><span class="grow"><b class="why">Time to move on?</b>${esc(paused.text)}</span><button class="small primary" data-nextitem="1" title="Close this agenda item and start the next">Move on</button><button class="small" data-stayitem="1" title="Stay on this item and keep going">Stay on it</button></div>`);
   else if (paused?.reason === 'finished') rows.push(`<div class="need"><span class="grow"><b class="why">Agenda done</b>${esc(paused.text)}</span><button class="small primary" data-adjourn="1" title="End the meeting: each seat writes a pickup note and the minutes are saved">Adjourn</button><button class="small" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
   else if (paused) rows.push(`<div class="need"><span class="grow"><b class="why">The room is waiting for you</b>${esc(paused.text)}</span><button class="small primary" data-keepgoing="1" title="Run more rounds without a new message">Keep going</button></div>`);
@@ -1065,9 +1208,12 @@ async function openSettings() {
   f.voteThreshold.value = String(M.settings.voteThreshold > 0.6 ? 0.667 : M.settings.voteThreshold || 0);
   f.extraRules.value = M.settings.extraRules || '';
   f.autoRounds.value = M.settings.autoRounds || 1;
+  f.listCap.value = M.settings.listCap || 0;
+  $('#setTrustRow').classList.toggle('hidden', !(M.workspace && M.seats.some((s) => s.provider === 'gemini')));
+  f.geminiTrust.checked = M.settings.geminiTrust !== false;
   if (await sheet(dlg) !== 'ok') return;
   try {
-    await api(`meetings/${M.id}`, { method: 'PATCH', body: { title: f.title.value, objective: f.objective.value, settings: { maxWords: Number(f.maxWords.value) || 80, crossCap: Number(f.crossCap.value) || 0, timeBoxMin: Math.round((Number(f.timeBox.value) || 0) * 60), voteThreshold: Number(f.voteThreshold.value) || 0, extraRules: f.extraRules.value, autoRounds: Number(f.autoRounds.value) || 1 } } });
+    await api(`meetings/${M.id}`, { method: 'PATCH', body: { title: f.title.value, objective: f.objective.value, settings: { maxWords: Number(f.maxWords.value) || 80, crossCap: Number(f.crossCap.value) || 0, timeBoxMin: Math.round((Number(f.timeBox.value) || 0) * 60), voteThreshold: Number(f.voteThreshold.value) || 0, extraRules: f.extraRules.value, autoRounds: Number(f.autoRounds.value) || 1, listCap: Number(f.listCap.value) || 0, geminiTrust: f.geminiTrust.checked } } });
     toast('Settings saved');
   } catch (e) { toast(e.message, true); }
 }
@@ -1077,6 +1223,11 @@ async function openMinutes() {
   const dlg = $('#minDlg');
   let md = '';
   try { md = await api(`meetings/${M.id}/minutes`); } catch (e) { return toast(e.message, true); }
+  $('#minTitle').textContent = 'Minutes';
+  $('#minVersion').classList.add('hidden');
+  for (const b of ['#minSave', '#minExport', '#minZip']) $(b).classList.remove('hidden');
+  $('#minExport').onclick = exportFiles;
+  $('#minZip').href = `/api/meetings/${M.id}/bundle.zip`;
   $('#minBody').innerHTML = renderMarkdown(md.replace(/^- \[ \] /gm, '- ☐ ').replace(/^- \[x\] /gm, '- ☑ '));
   $('#minCopy').onclick = () => { copyText(md); toast('Minutes copied'); };
   $('#minSave').onclick = async () => { try { const r = await post(`meetings/${M.id}/minutes`); toast(`Saved ${r.file}`); } catch (e) { toast(e.message, true); } };
@@ -1085,13 +1236,61 @@ async function openMinutes() {
   $('#minBody').scrollTop = 0;
 }
 
+/** Read one delivery in full, with its earlier versions. */
+async function openAsset(id) {
+  const a = M.assets.find((x) => x.id === id);
+  if (!a) return;
+  const dlg = $('#minDlg'), pick = $('#minVersion'), n = a.versions?.length || 1, mid = M.id;
+  let text = '';
+  const load = async (v) => {
+    text = await api(`meetings/${mid}/assets/${id}?version=${v}`);
+    $('#minBody').innerHTML = renderMarkdown(text);
+    $('#minBody').scrollTop = 0;
+  };
+  await load(n);
+  $('#minTitle').textContent = a.title;
+  pick.classList.toggle('hidden', n < 2);
+  pick.innerHTML = Array.from({ length: n }, (_, i) => n - i).map((v) => `<option value="${v}">Version ${v}${v === n ? ' (latest)' : ''}</option>`).join('');
+  pick.onchange = () => load(Number(pick.value)).catch((e) => toast(e.message, true));
+  for (const b of ['#minSave', '#minExport', '#minZip']) $(b).classList.add('hidden');
+  $('#minCopy').onclick = () => { copyText(text); toast('Copied'); };
+  $('#minClose').onclick = () => dlg.close();
+  dlg.showModal();
+}
+
+async function exportFiles() {
+  try { const r = await post(`meetings/${M.id}/export-files`); toast(`${r.files} files are in ${r.dir}`); } catch (e) { toast(e.message, true); }
+}
+
+/** Show a side tab, wherever the side panel is on this screen. */
+function showTab(tab) {
+  sideTab = tab; sigs.side = null;
+  if (getComputedStyle($('#tabbar')).display !== 'none') $('#tabbar [data-pane="board"]').click(); else $('.room')?.classList.add('side-open');
+  renderSide();
+}
+
+/** Bring a message into view, opened in full, wherever the chair is looking from. */
+function gotoMessage(id) {
+  const x = M.transcript.find((t) => t.id === id);
+  if (!x) return toast('The message that delivered this is no longer in the meeting', true);
+  expanded.add(id);
+  $('.room')?.classList.remove('side-open');
+  if ($('.room').dataset.pane !== 'chat') $('#tabbar [data-pane="chat"]')?.click();
+  renderFeed();
+  const el = $(`#feed [data-id="${id}"]`), feed = $('#feed');
+  // only the chat moves: scrollIntoView would also drag the page itself up on a long message
+  if (el) feed.scrollTo({ top: feed.scrollTop + el.getBoundingClientRect().top - feed.getBoundingClientRect().top - 12, behavior: 'smooth' });
+  el?.classList.add('reading');
+  setTimeout(() => el?.classList.remove('reading'), 1500);
+}
+
 /** Start a new meeting with this one's format, seats and settings. */
 function reuseSetup() {
   Object.assign(draft, emptyDraft(), {
     styleId: M.styleId, title: M.title, objective: M.objective || '', agenda: M.agenda.map((a) => a.text).join('\n'), workspace: M.workspace || '',
     chair: { name: M.chair.name, title: M.chair.title === getStyle(M.styleId).chairTitle ? '' : M.chair.title },
     seats: M.seats.filter((s) => !s.removed).map((s) => ({ provider: s.provider, name: s.name, role: s.role, specialization: s.specialization, persona: s.persona, personaId: s.personaId || '', instructions: s.instructions, model: s.model, facilitator: !!s.facilitator, build: !!s.build })),
-    settings: { floor: M.settings.floor, maxWords: M.settings.maxWords, crossCap: M.settings.crossCap, extraRules: M.settings.extraRules || '', timeBoxMin: M.settings.timeBoxMin || 0, voteThreshold: M.settings.voteThreshold || 0, autoRounds: M.settings.autoRounds || 1 },
+    settings: { floor: M.settings.floor, maxWords: M.settings.maxWords, crossCap: M.settings.crossCap, extraRules: M.settings.extraRules || '', timeBoxMin: M.settings.timeBoxMin || 0, voteThreshold: M.settings.voteThreshold || 0, autoRounds: M.settings.autoRounds || 1, listCap: M.settings.listCap || 0, geminiTrust: M.settings.geminiTrust !== false },
   });
   local.set(DRAFT_KEY, draft);
   location.hash = '#/';
@@ -1182,9 +1381,19 @@ function bindRoom() {
       else if (d.putvote) openVote(M.motions.find((o) => o.id === d.putvote));
       else if (d.reballot) openVote(null, M.votes.find((v) => v.id === d.reballot));
       else if (d.build) await post(`meetings/${M.id}/seat`, { seatId: d.build, build: !seatOf(d.build).build });
-      else if (d.openws) { e.preventDefault(); await post('open-folder', { meeting: M.id }); }
+      else if (d.openws) { e.preventDefault(); await post('open-folder', { meeting: M.id, which: d.openws === 'copy' ? 'copy' : undefined }); }
+      else if (d.archive) { const [key, which] = d.archive.split(':'); if (which === 'open' && !confirm(`Archive every open ${key === 'list' ? 'item on the working list' : 'action'}? They stay in the record as set aside, and you can bring them back.`)) return; await api(`meetings/${M.id}`, { method: 'PATCH', body: { archive: { key, which } } }); }
+      else if (d.setaside) { const [key, id] = d.setaside.split(':'); await api(`meetings/${M.id}`, { method: 'PATCH', body: { archive: { key, ids: [id] } } }); }
+      else if (d.restore) { const [key, id] = d.restore.split(':'); await api(`meetings/${M.id}`, { method: 'PATCH', body: { archive: { key, ids: [id], restore: true } } }); }
+      else if (d.aside) { showAside = !showAside; renderSide(); }
+      else if (d.voteclose) { if (confirm('Close this vote now? The ballots that are in are counted, and everyone else is recorded as absent.')) await post(`meetings/${M.id}/vote-control`, { voteId: d.voteclose, op: 'close' }); }
+      else if (d.voteskip || d.votenow) { const [voteId, seatId] = (d.voteskip || d.votenow).split(':'); await post(`meetings/${M.id}/vote-control`, { voteId, seatId, op: d.votenow ? 'now' : 'skip' }); }
+      else if (d.showtab) showTab(d.showtab);
+      else if (d.readasset) await openAsset(d.readasset);
+      else if (d.export) await exportFiles();
+      else if (b.id === 'useCopy') { if (confirm('Work in a copy on this PC?\n\nSeats read and change a copy of the project folder on this PC\'s own disk. Conclave Studio copies files both ways around every turn, so their work still lands in the project folder. Use this when seats cannot open or save files in a cloud drive.')) { b.disabled = true; await post(`meetings/${M.id}/work-copy`); } }
       else if (b.id === 'addMat') { const files = await pickPath({ mode: 'files', title: 'Share files with the room', start: M.workspace || '' }); for (const p of files || []) await api(`meetings/${M.id}`, { method: 'PATCH', body: { addDoc: { path: p } } }); }
-      else if (d.goto) { e.preventDefault(); const el = $(`#feed [data-id="${d.goto}"]`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.classList.add('reading'); setTimeout(() => el?.classList.remove('reading'), 1500); }
+      else if (d.goto) { e.preventDefault(); gotoMessage(d.goto); }
       else if (d.role) await openRole(seatOf(d.role));
       else if (d.dismiss) { const s = seatOf(d.dismiss); if (confirm(`Dismiss ${s.name} from the meeting?\n\nThe room gets a notice, and ${s.name} takes no further part: no turns, no votes. (To keep ${s.name} in the room but silent, use Mute instead.) You can readmit them later.`)) { await post(`meetings/${M.id}/dismiss`, { seatId: s.id }); toast(`${s.name} was dismissed`); } }
       else if (d.readmit) { await post(`meetings/${M.id}/readmit`, { seatId: d.readmit }); }

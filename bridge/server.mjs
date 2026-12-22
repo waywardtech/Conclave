@@ -11,7 +11,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine, projectFiles } from './engine.mjs';
-import { checkProviders, providerList, testProvider } from './providers.mjs';
+import { assetText, bundleFiles, safeName, zip } from './bundle.mjs';
+import { canBuild, checkProviders, probeFolder, PROVIDERS, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
 import { STYLES } from '../lib/styles.js';
 
@@ -44,8 +45,7 @@ const engine = new Engine({
   store, config,
   onCall(c) {
     log('call', c);
-    // the app check only proves an app is installed; a turn that finds it signed out marks it not connected until the next check
-    if (!c.ok && / is not signed in on this computer/.test(c.error || '') && health) health[c.provider] = { ...health[c.provider], ok: false, error: c.error };
+    noteApp(c.provider, c);
   },
   onChange(m) {
     if (pending.has(m.id)) return;
@@ -57,6 +57,98 @@ const engine = new Engine({
     }, 150));
   },
 });
+
+// ---- are the apps ready? The app check only proves an app is installed. What a real call finds counts
+// for more: a signed-out app is marked not connected, and one that answers again is connected again.
+const READY_MS = 10 * 60000;          // how long a real answer from an app is taken as proof that it still works
+const KEEP_MS = 30 * 24 * 3600000;    // how long the result of a folder check is remembered
+const answered = new Map();           // app -> when it last answered
+const refused = new Map();            // app -> {at, error}: why its last check at setup failed
+const checking = new Map();           // checks under way, so two screens asking at once share one
+function noteApp(id, r) {
+  if (r.ok) {
+    answered.set(id, Date.now());
+    refused.delete(id);
+    if (health?.[id]?.before) health[id] = health[id].before;
+  } else if (['auth', 'retired'].includes(r.reason)) {
+    answered.delete(id);
+    if (health) health[id] = { ...health[id], ok: false, error: r.error, before: health[id]?.before || (health[id]?.ok ? health[id] : null) };
+  }
+}
+
+const folderKey = (id, dir, write) => `${id}|${write ? 'write' : 'read'}|${dir}`;
+function rememberFolderCheck(key, value) {
+  const kept = Object.entries(config.get().folderChecks || {}).filter(([k, v]) => k !== key && Date.now() - v.at < KEEP_MS).slice(-59);
+  config.set({ folderChecks: Object.fromEntries([...kept, [key, { ...value, at: Date.now() }]]) });
+}
+
+/**
+ * One real call to one app, through the folder its seats will work in. Resolves
+ * {provider, ok, error, reason, read, write, copy, warn}: `copy` says why the seats need a copy on this PC.
+ */
+async function checkApp(id, { dir = null, write = false, trust = true } = {}) {
+  const app = PROVIDERS[id].app, cfg = config.get();
+  write = write && canBuild(id);
+  const base = { provider: id, app, ok: true, read: null, write: null, copy: null, warn: null };
+  const fail = (r) => { noteApp(id, r); if (r.kind !== 'folder') refused.set(id, { at: Date.now(), error: r.error }); return { ...base, ok: false, error: r.error, reason: r.reason || r.kind || null }; };
+  const good = (r) => { noteApp(id, { ok: true }); return { ...base, ...r }; };
+  const recent = answered.get(id) > Date.now() - READY_MS;
+  const key = dir && folderKey(id, dir, write);
+  const known = key && cfg.folderChecks?.[key];
+  if (!dir || (known && Date.now() - known.at < KEEP_MS)) {
+    const about = known ? { read: known.read, write: known.write, copy: known.copy || null, warn: known.warn || null } : {};
+    if (recent) return { ...base, ...about };
+    const r = await testProvider(id, cfg);
+    return r.ok ? good(about) : fail(r);
+  }
+  const r = await probeFolder(id, dir, { write, trust, config: cfg });
+  if (r.ok && r.read && r.write !== false) {
+    const found = { read: true, write: r.write, copy: null };
+    rememberFolderCheck(key, found);
+    return good(found);
+  }
+  if (r.kind === 'folder' || r.kind === 'missing' || r.reason) return fail(r);
+  // Is it the folder or the app? The same check in a folder on this PC's own disk tells them apart.
+  const here = await probeFolder(id, path.join(store.copiesDir, 'check', id), { write, config: cfg });
+  if (!here.ok) return fail(here);
+  const works = here.read && here.write !== false;
+  const found = works
+    ? { read: true, write: here.write, copy: r.ok ? `${app} could not ${r.read ? 'write' : 'read'} files in ${dir}, but it can in a folder on this PC.` : `${r.error}.` }
+    : { read: here.read, write: here.write, copy: null, warn: `${app} answers, but it could not ${here.read ? 'write' : 'read'} files even in a folder on this PC. It can still take part in the discussion.` };
+  rememberFolderCheck(key, found);
+  return good(found);
+}
+
+/** Check every app a meeting will use, all at once. */
+async function checkReady({ apps = [], workspace, trust = true, again = false }) {
+  const dir = workspace ? path.resolve(String(workspace)) : null;
+  const wanted = new Map();
+  for (const a of apps) if (PROVIDERS[a?.provider] && a.provider !== 'demo') wanted.set(a.provider, wanted.get(a.provider) || !!a.build);
+  if (again) {
+    for (const id of wanted.keys()) answered.delete(id);
+    if (dir) config.set({ folderChecks: Object.fromEntries(Object.entries(config.get().folderChecks || {}).filter(([k]) => !k.endsWith(`|${dir}`))) });
+  }
+  const results = await Promise.all([...wanted].map(([id, write]) => {
+    const key = `${folderKey(id, dir, write)}|${trust}`;
+    if (!checking.has(key)) {
+      checking.set(key, checkApp(id, { dir, write, trust }).then((r) => { log('ready', { ...r, folder: !!dir }); return r; }).finally(() => checking.delete(key)));
+    }
+    return checking.get(key);
+  }));
+  const copies = results.filter((r) => r.copy);
+  return { ok: results.every((r) => r.ok), apps: results, workCopy: copies.length ? { why: copies.map((r) => r.copy).join(' ') } : null };
+}
+
+/** What earlier checks found about these apps in this folder, for the roll call. */
+function knownAccess(dir, seats = []) {
+  const out = {};
+  for (const id of new Set(seats.map((s) => s.provider))) {
+    const write = canBuild(id) && seats.some((s) => s.provider === id && s.build);
+    const k = config.get().folderChecks?.[folderKey(id, dir, write)];
+    if (k) out[id] = { read: k.read, write: k.write, copy: k.copy || null };
+  }
+  return out;
+}
 
 function send(res, event, data) {
   try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { /* client gone */ }
@@ -132,7 +224,7 @@ async function api(req, res, url, ctx = { remote: false }) {
     return json(res, 200, remoteInfo());
   }
   if (parts[0] === 'state' && method === 'GET') {
-    const { remoteKey, ...safeConfig } = config.get();
+    const { remoteKey, folderChecks, ...safeConfig } = config.get();
     return json(res, 200, {
       version: VERSION, remote: ctx.remote, remoteInfo: ctx.remote ? null : remoteInfo(), config: safeConfig, drives: findDriveFolders(), thumbs: thumbs(),
       logFile: ctx.remote ? null : path.join(config.logDir, 'edge-conclave-studio.log'),
@@ -141,26 +233,36 @@ async function api(req, res, url, ctx = { remote: false }) {
   }
   if (parts[0] === 'lobby' && method === 'GET') return json(res, 200, { meetings: engine.lobby(), lan: ctx.remote ? { remote: true } : lanInfo() });
   if (parts[0] === 'fs' && method === 'POST') return json(res, 200, browse(b));
-  if (parts[0] === 'check' && method === 'POST') { health = await checkProviders(config.get()); return json(res, 200, health); }
+  if (parts[0] === 'check' && method === 'POST') {
+    // an app that was found signed out is installed all the same: only a real call shows it is signed in again
+    const out = Object.entries(health || {}).filter(([, h]) => h && 'before' in h).map(([p]) => p);
+    health = await checkProviders(config.get());
+    await Promise.all(out.filter((p) => health[p]?.ok).map(async (p) => noteApp(p, await testProvider(p, config.get()))));
+    return json(res, 200, health);
+  }
   if (parts[0] === 'test-app' && method === 'POST') {
     const r = await testProvider(String(b.provider || ''), config.get());
     log('test-app', { provider: b.provider, ...r });
+    noteApp(String(b.provider || ''), r);
     return json(res, 200, r);
   }
+  if (parts[0] === 'ready' && method === 'POST') return json(res, 200, await checkReady(b));
   if (parts[0] === 'config' && method === 'POST') {
     if (ctx.remote) { delete b.lanLobby; delete b.remoteAccess; }
-    delete b.remoteKey; delete b.recentFolders;
-    if (b.dataDir) { try { fs.mkdirSync(b.dataDir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
+    delete b.remoteKey; delete b.recentFolders; delete b.folderChecks;
+    if ('filesDir' in b) b.filesDir = b.filesDir ? path.resolve(String(b.filesDir)) : null; // empty: back to each meeting's project folder
+    for (const dir of [b.dataDir, b.filesDir]) if (dir) { try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return json(res, 400, { error: `Cannot use that folder: ${e.message}` }); } }
     store.flush(engine.meetings.values());
     config.set(b);
     if ('lanLobby' in b) setLanLobby(!!b.lanLobby);
     if (b.dataDir) for (const m of engine.meetings.values()) store.saveNow(m);
-    const { remoteKey, ...safe } = config.get();
+    const { remoteKey, folderChecks, ...safe } = config.get();
     return json(res, 200, safe);
   }
   if (parts[0] === 'open-folder' && method === 'POST') {
     if (ctx.remote) return json(res, 400, { error: 'Folders open on the PC, not on this device' });
-    const dir = b.which === 'logs' ? config.logDir : (b.meeting && engine.get(b.meeting)?.workspace) || config.get().dataDir;
+    const of = b.meeting && engine.get(b.meeting);
+    const dir = b.which === 'logs' ? config.logDir : (b.which === 'record' && of && engine.filesDir(of)) || (b.which === 'copy' && of?.workCopy?.dir) || of?.workspace || config.get().dataDir;
     fs.mkdirSync(dir, { recursive: true });
     openWith(dir);
     return json(res, 200, { ok: true, dir });
@@ -196,6 +298,15 @@ async function api(req, res, url, ctx = { remote: false }) {
   if (parts.length === 1) {
     if (method === 'GET') return json(res, 200, engine.list());
     if (method === 'POST') {
+      // an app that has just failed its check cannot be slipped past setup; checking again clears it
+      const bad = [...new Set((b.seats || []).map((s) => s.provider))].map((id) => refused.get(id)).find((r) => r && r.at > Date.now() - READY_MS);
+      if (bad && b.convene !== false) return json(res, 409, { error: `${bad.error} Then check the apps again, or give those seats another app.` });
+      if (b.workspace) {
+        b.access = knownAccess(path.resolve(String(b.workspace)), b.seats);
+        // an app already known to need a copy of this folder gets it from the start, whoever starts the meeting
+        const why = Object.values(b.access).map((a) => a.copy).filter(Boolean).join(' ');
+        if (why && !b.workCopy) b.workCopy = { why };
+      }
       const m = engine.create(b);
       if (m.workspace) config.rememberFolder(m.workspace);
       if (b.convene !== false) background(engine.convene(m.id));
@@ -209,7 +320,8 @@ async function api(req, res, url, ctx = { remote: false }) {
     if (method === 'DELETE') { engine.remove(id); return json(res, 200, { ok: true }); }
     if (method === 'PATCH') { engine.patchMeeting(id, b); return json(res, 200, { ok: true }); }
   }
-  engine.need(id);
+  const open = engine.need(id);
+  if (open.adjourning && ['say', 'convene', 'floor', 'retry', 'vote', 'keep-going', 'switch-app'].includes(action)) return json(res, 409, { error: 'The meeting is being adjourned. Wait for the pickup notes; after that you can resume it by sending a message.' });
   switch (action) {
     case 'say': background(engine.say(id, b.text)); return json(res, 200, { ok: true });
     case 'convene': background(engine.convene(id)); return json(res, 200, { ok: true });
@@ -219,7 +331,22 @@ async function api(req, res, url, ctx = { remote: false }) {
     case 'stop': return json(res, 200, { cancelled: engine.stop(id) });
     case 'revert': await engine.revert(id, b.msgId); return json(res, 200, { ok: true });
     case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
+    case 'vote-control': engine.voteControl(id, b); return json(res, 200, { ok: true });
+    case 'work-copy': background(engine.useWorkCopy(open, 'The chair asked for it.')); return json(res, 200, { ok: true });
     case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
+    case 'export-files': return json(res, 200, await engine.exportFiles(id));
+    case 'bundle.zip': {
+      const name = `${safeName(open.title, 60)}.zip`;
+      res.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${name.replace(/[^\w .()-]+/g, '-')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` });
+      return res.end(zip(bundleFiles(open)));
+    }
+    case 'assets': {
+      const a = open.assets.find((x) => x.id === parts[3]);
+      const text = a && assetText(open, a, Number(url.searchParams.get('version')) || 0);
+      if (!text) return json(res, 404, { error: a ? 'The message that delivered this is no longer in the meeting' : 'That asset is not in this meeting' });
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(text);
+    }
     case 'seat': engine.patchSeat(id, b.seatId, b); return json(res, 200, { ok: true });
     case 'switch-app': background(engine.switchApp(id, b.seatId, b.provider, b.model)); return json(res, 200, { ok: true });
     case 'dismiss': engine.dismiss(id, b.seatId); return json(res, 200, { ok: true });
@@ -383,6 +510,7 @@ server.listen(port, '127.0.0.1', () => {
   if (config.get().lanLobby) setLanLobby(true);
   if (config.get().remoteAccess) setRemote(true);
   setInterval(() => engine.tick(), Number(process.env.CONCLAVE_TICK_MS) || 30000).unref();
+  fs.promises.rm(path.join(store.copiesDir, 'check'), { recursive: true, force: true }).catch(() => { /* nothing left behind */ });
   checkProviders(config.get()).then((h) => {
     health = h;
     log('apps', Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v.ok ? v.version : `missing: ${v.error}`])));

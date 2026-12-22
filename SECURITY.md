@@ -29,8 +29,23 @@ PC and let seats build in project folders.
   Gemini refuses commands that need approval. Each app enforces its own boundary; Conclave Studio chooses
   the most restrictive settings the apps offer.
 - Use a git project folder for build work: every build turn becomes a checkpoint you can undo.
+- Gemini CLI refuses folders it has not been told to trust. With **Let Gemini CLI trust this folder** on (the
+  default), Conclave Studio passes `--skip-trust` for the meeting's folder, one call at a time. Trusting a folder
+  lets Gemini CLI use settings it finds there, so turn it off for a folder you did not make yourself.
 - Prompts reach the AI apps on stdin, never on a command line, so they are not visible to other
   programs listing processes.
+
+## What Conclave Studio itself writes
+
+Apart from its settings and save folder, Conclave Studio writes in three places, all chosen by you or on this PC:
+
+- **The project folder:** a `Meetings` folder with the meeting's record and deliveries; materials you add; a small
+  check file before a meeting, removed straight away; git checkpoints; and, when seats work in a copy, the files they changed there.
+- **The deliveries folder,** if you choose one for all meetings.
+- **The working copy,** in `%LOCALAPPDATA%\Conclave\work`. A file that a seat replaces or removes in the project
+  folder is kept there first.
+
+File names come from meeting and delivery titles. Anything that could point outside the folder is removed from them.
 
 ## Things to keep private
 

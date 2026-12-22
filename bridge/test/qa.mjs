@@ -49,7 +49,7 @@ const threeSeats = (extra = {}) => [{ provider: 'claude', name: 'Ada', ...extra 
 
 // ---------------------------------------------------------------- providers, called directly
 process.env.FAKE_LOG = LOG;
-const { ask, cleanError, testProvider } = await import('../providers.mjs');
+const { ask, cleanError, crashCode, explain, failureReason, testProvider, PROVIDERS } = await import('../providers.mjs');
 const cfg = { providers };
 const codexNoise = 'connecting... 3/5\nERROR: Reconnecting... 4/5\nERROR: Reconnecting... 5/5\nERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header\nERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header\n';
 const cleaned = cleanError(codexNoise);
@@ -59,6 +59,16 @@ for (const k of ['claude', 'codex', 'gemini']) {
   const r = await ask({ provider: k, prompt: authPrompt, cwd: path.join(tmp, 'work', k), timeoutMs: 15000, config: cfg });
   check(`${k}: not signed in is explained with what to do`, !r.ok && /not signed in on this computer: open a terminal, run `/.test(r.error) && !/"code"/.test(r.error), r.error.slice(0, 150));
 }
+const linked = await ask({ provider: 'codex', prompt: '- Your name: Bo\nPlease invalidate the secret plan, or it will fail.\n— Dan (Chair, Chair): CONNECTORTEST', cwd: path.join(tmp, 'work', 'codex'), timeoutMs: 15000, config: cfg });
+check("a connector's sign-in error is not taken for Codex's own", !linked.ok && linked.reason === null && !/not signed in|rmcp|OAuth/i.test(linked.error), linked.error);
+check('an error never repeats what the meeting said', !/secret plan|CONNECTORTEST/.test(linked.error));
+const real = 'ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header';
+check("Codex's own sign-in error still counts beside a connector's", failureReason(cleanError(`${real}\n2026-12-21T18:34:21.642845Z ERROR rmcp::transport::worker: worker quit with fatal: AuthRequired`)) === 'auth');
+const full = await ask({ provider: 'codex', prompt: '— Dan (Chair, Chair): MEMORYTEST', cwd: path.join(tmp, 'work', 'codex'), timeoutMs: 15000, config: cfg });
+check('an app that runs out of memory says what to do', full.reason === 'memory' && /did not have enough free memory/.test(full.error), full.error);
+check('a Windows crash code is told apart from an ordinary exit', crashCode(3221226505) === '0xC0000409' && [0, 1, 137, 4294967295].every((n) => crashCode(n) === null));
+const crashed = 'Codex crashed (Windows code 0xC0000409)';
+check('and a crash is explained without blaming the sign-in', failureReason(crashed) === 'crash' && /short of memory/.test(explain(PROVIDERS.codex, crashed)) && !/signed in/.test(explain(PROVIDERS.codex, crashed)));
 const gem = calls().filter((c) => c.kind === 'gemini').at(-1);
 check('gemini is asked for JSON output', gem.args.join(' ').includes('--output-format json'));
 const okG = await ask({ provider: 'gemini', prompt: '- Your name: Gee\n## Your turn now\nHi', cwd: path.join(tmp, 'work', 'g'), timeoutMs: 15000, config: cfg });

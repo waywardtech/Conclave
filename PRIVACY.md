@@ -24,11 +24,14 @@ what their app sends to its maker.
 |---|---|---|
 | Meetings (full record) | `<save folder>/meetings/` | Deleting the meeting in the app, or the file |
 | Minutes | `<save folder>/minutes/` | Deleting the file (deleting a meeting keeps its minutes) |
-| Settings and the pairing key | `%APPDATA%\Conclave\config.json` | Deleting the file |
+| Each meeting's record and deliveries, as Markdown | `<project folder>/Meetings/`, or the folder you chose, or `<save folder>/exports/` | Deleting the files (deleting a meeting keeps them) |
+| Working copies of project folders, when an app cannot use the original | `%LOCALAPPDATA%\Conclave\work\` | Deleting the meeting removes the copy, once its files are back in the project folder. Files that were replaced stay in `replaced` until you delete them |
+| Settings, the pairing key, and what the check before a meeting found about a folder | `%APPDATA%\Conclave\config.json` | Deleting the file |
 | Diagnostics log: each call's app, purpose, duration, result, flags and prompt length; never prompts or replies | `%APPDATA%\Conclave\logs\` | Deleting the folder (it also rotates at 1 MB) |
 | Home-screen draft, unsent messages, notification preference | Each browser's local storage | **Reset** on the home screen, or clearing site data |
 
-If the save folder is in Google Drive, Google stores and syncs those files under your Drive terms.
+If the save folder or the project folder is in Google Drive, Google stores and syncs those files under your
+Drive terms. That includes the meeting's record in the project folder, which anyone you share that folder with can read.
 
 ## On your home network
 

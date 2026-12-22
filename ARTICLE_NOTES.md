@@ -15,11 +15,12 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | Conclave 2.1 (quality pass against the real apps): 6 December 2026; point release 2.1.1 the same day | [Release notes](docs/releases/2.1.0.md), [2.1.1](docs/releases/2.1.1.md) |
 | Conclave 2.2 (Antigravity CLI seats, talk-only): 7 December 2026 | [Release notes](docs/releases/2.2.0.md) |
 | Edge Conclave Studio 2.3, renamed from Conclave (app switching, dismiss, roles, flipchart, facilitator lists and files, work lines, 30 personas with sigils): 14 December 2026 | [Release notes](docs/releases/2.3.0.md) |
+| Edge Conclave Studio 2.3.1 (project folders on Google Drive, app checks before a meeting, deliveries as files, chair's vote controls): 21 December 2026 | [Release notes](docs/releases/2.3.1.md) |
 | 33 meeting formats in five groups (8 build, 12 councils, 7 debate, 5 discussion, 1 blank); 12 fast starts | `lib/styles.js`, `lib/styles-more.js` |
 | AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, Antigravity CLI (talk seats only), plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |
 | Claude Code overhead per call: about 32,400 tokens with the default tool set; about 3,000 in Conclave Studio's talk-turn configuration | Measured live, 6 December 2026, [TESTING.md](TESTING.md) |
-| 264 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
+| 408 automated browser and engine checks plus unit tests, run on every commit | [TESTING.md](TESTING.md), GitHub Actions |
 | Inspired by Frenemy, by Zakariya Syed of Noble Hacks Academy, and its video "Stop Copy-Pasting Between AIs. Let Them Talk" | [THIRD-PARTY-NOTICES](bridge/THIRD-PARTY-NOTICES.md), README credits |
 | Open source, MIT License | [LICENSE](LICENSE) |
 
@@ -37,8 +38,8 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 ## What the record does and does not show
 
 The [Testing](TESTING.md) page lists what has been validated against the real apps and what has
-not. At the time of writing, a signed-in Codex or Gemini turn, a recorded Windows session and a
-physical iPhone or iPad session are **not** yet in the evidence. Please describe them accordingly.
+not. At the time of writing, a signed-in Gemini CLI turn and a physical iPhone or iPad session are **not** yet
+in the evidence. Please describe them accordingly.
 
 ## Images
 
