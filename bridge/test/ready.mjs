@@ -13,7 +13,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave2-ready-'));
 const fails = [];
 const check = (label, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${detail ? ' · ' + detail : ''}`); if (!ok) fails.push(label); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PORT = 5000 + Math.floor(Math.random() * 300);
+const PORT = 5100 + Math.floor(Math.random() * 200); // not 5060 or 5061, which Chromium refuses to open
 const BASE = `http://localhost:${PORT}`;
 const LOG = path.join(tmp, 'calls.jsonl'), STATE = path.join(tmp, 'state');
 const calls = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);

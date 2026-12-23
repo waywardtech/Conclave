@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Nothing yet.
+- **The README starts with a two-minute trial** that uses Demo seats, so no AI apps are needed, and says that
+  Edge Conclave Studio was formerly Conclave.
+- **The screenshots show version 2.3.1** under its current name. They are staged, as before.
 
 ## 2.3.1 (22 December 2026): files that land where they belong
 

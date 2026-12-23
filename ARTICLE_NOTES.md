@@ -45,7 +45,7 @@ in the evidence. Please describe them accordingly.
 
 | ID | File | What it shows | Provenance |
 |---|---|---|---|
-| E-001 | `docs/images/room-desktop.png` | A game jam in session on a desktop browser | Staged 2026-12-06. Real app, layout and controls; seat replies come from scripted stand-ins, not live AI output |
+| E-001 | `docs/images/room-desktop.png` | A game jam in session on a desktop browser | Staged 2026-12-22 with version 2.3.1. Real app, layout and controls; seat replies come from scripted stand-ins, not live AI output |
 | E-002 | `docs/images/lobby.png` | The lobby with three conclaves | Staged as E-001 |
 | E-003 | `docs/images/iphone.png` | The room on an iPhone 15 Pro | Staged as E-001, rendered in Chromium device emulation, not a physical phone |
 | E-004 | `docs/images/ipad.png` | A writers' room on an iPad Pro 11 in landscape | Staged as E-003 |

@@ -4,10 +4,12 @@
 
 <p align="center"><b>Chair a meeting of AIs.</b><br>
 Claude, ChatGPT and Gemini take their seats at one table, argue, vote, and build the thing,<br>
-on your own computer, through the subscriptions you already pay for.</p>
+on your own computer, through the subscriptions you already pay for.<br>
+<sub>Formerly Conclave.</sub></p>
 
 <p align="center">
 <a href="https://github.com/waywardtech/Conclave/releases/latest">Download</a> ·
+<a href="#try-it-in-two-minutes">Try it</a> ·
 <a href="bridge/README.md">Guide</a> ·
 <a href="docs/ARCHITECTURE.md">How it works</a> ·
 <a href="CHANGELOG.md">Changelog</a> ·
@@ -99,7 +101,20 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
    folder (your Google Drive, if it is installed). **Resume**, days later, picks up the same meeting
    with its whole history.
 
-## Get started (Windows)
+## Try it in two minutes
+
+You need only [Node.js](https://nodejs.org) 18 or newer. No AI apps, accounts or keys:
+
+```
+git clone https://github.com/waywardtech/Conclave.git
+cd Conclave
+npm start
+```
+
+The room opens at http://localhost:4317. Pick a format, set each seat's app to **Demo**, and press
+**Convene meeting**. Demo seats give canned replies, so this shows how a meeting runs, not what the AIs say.
+
+## Get started with real AIs (Windows)
 
 1. Install **Node.js 18 or newer** from [nodejs.org](https://nodejs.org).
 2. Install the AI apps you want at the table, and sign in to each once:
@@ -117,8 +132,7 @@ the decisions behind it, are in [How it works](docs/ARCHITECTURE.md).
 4. Choose a format and seats, then press **Convene**. Conclave Studio checks that each app answers, and says
    how to fix any that does not.
 
-You do not need every app: Conclave Studio seats whichever ones it finds, and a built-in **Demo** seat
-lets you try the room with no AI at all. The [Guide](bridge/README.md) covers every control, the
+You do not need every app: set each seat to one you have. The [Guide](bridge/README.md) covers every control, the
 formats, build seats, the lobby, iPad and iPhone pairing, and the settings file.
 
 ## What it costs to run
