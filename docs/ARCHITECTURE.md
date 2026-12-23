@@ -52,8 +52,8 @@ if one of its seats builds, to write one; both are removed afterwards.
 
 - An app that answers is taken as working for ten minutes. What was found about a folder is kept for 30 days in
   `config.json`, and **Check again** forgets both.
-- An app that fails with something the chair can fix (signed out, over its limit, folder not trusted, account no
-  longer accepted) blocks the start: `POST /api/meetings` answers 409 with the same message.
+- An app that fails with something the chair can fix (signed out, over its limit, out of credits, folder not
+  trusted, account no longer accepted) blocks the start: `POST /api/meetings` answers 409 with the same message.
 - If the app fails only in the chosen folder, the same check runs in a folder on this PC's own disk. If that
   works, the folder is the problem, and the meeting starts with a working copy.
 
@@ -119,6 +119,14 @@ running one finish: its reply is kept and marked late, and its calls on other se
 **Votes** hold back build turns until the ballot closes. In a roll call, a seat in the middle of a turn is taken later, so
 it does not hold up the rest. A seat the chair leaves out, or that has not voted when the chair closes the
 vote, is recorded as absent.
+
+**Pause** moves the epoch on without cancelling anything, so running turns finish and queued ones stand down.
+
+**Rulings** (`m.rulings`) are the chair's answers to `[[ASK]]`, plus any the chair records. Those in force go into every
+prompt. A question close to one already answered is met with that ruling instead of going to the chair.
+
+**Assigned work** is tracked in `m.tasks` until it is delivered or dropped. The adjourn call answers 409 while any is
+missing, unless the chair chose to adjourn anyway.
 
 ## Keeping turns small
 

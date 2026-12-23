@@ -11,7 +11,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine, projectFiles } from './engine.mjs';
-import { assetText, bundleFiles, safeName, zip } from './bundle.mjs';
+import { assetText, bundleFiles, safeName, undelivered, zip } from './bundle.mjs';
 import { canBuild, checkProviders, probeFolder, PROVIDERS, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
 import { STYLES } from '../lib/styles.js';
@@ -70,6 +70,8 @@ function noteApp(id, r) {
     answered.set(id, Date.now());
     refused.delete(id);
     if (health?.[id]?.before) health[id] = health[id].before;
+  } else if (['credits', 'limit'].includes(r.reason)) {
+    answered.delete(id); // signed in, but its last answer no longer shows that it will give another
   } else if (['auth', 'retired'].includes(r.reason)) {
     answered.delete(id);
     if (health) health[id] = { ...health[id], ok: false, error: r.error, before: health[id]?.before || (health[id]?.ok ? health[id] : null) };
@@ -321,11 +323,11 @@ async function api(req, res, url, ctx = { remote: false }) {
     if (method === 'PATCH') { engine.patchMeeting(id, b); return json(res, 200, { ok: true }); }
   }
   const open = engine.need(id);
-  if (open.adjourning && ['say', 'convene', 'floor', 'retry', 'vote', 'keep-going', 'switch-app'].includes(action)) return json(res, 409, { error: 'The meeting is being adjourned. Wait for the pickup notes; after that you can resume it by sending a message.' });
+  if (open.adjourning && ['say', 'convene', 'floor', 'retry', 'vote', 'keep-going', 'switch-app', 'move-seats', 'pause'].includes(action)) return json(res, 409, { error: 'The meeting is being adjourned. Wait for the pickup notes; after that you can resume it by sending a message.' });
   switch (action) {
     case 'say': background(engine.say(id, b.text)); return json(res, 200, { ok: true });
-    case 'convene': background(engine.convene(id)); return json(res, 200, { ok: true });
-    case 'floor': background(engine.giveFloor(id, b.seatId, b.extra)); return json(res, 200, { ok: true });
+    case 'convene': background(engine.convene(id, { seatIds: b.seatIds, rollcall: b.rollcall !== false })); return json(res, 200, { ok: true });
+    case 'floor': background(engine.giveFloor(id, b.seatId, b.extra, { build: b.build === true, minutes: b.minutes })); return json(res, 200, { ok: true });
     case 'retry': background(engine.retry(id, b.msgId)); return json(res, 200, { ok: true });
     case 'cancel': engine.cancel(id, b.seatId); return json(res, 200, { ok: true });
     case 'stop': return json(res, 200, { cancelled: engine.stop(id) });
@@ -333,7 +335,12 @@ async function api(req, res, url, ctx = { remote: false }) {
     case 'vote': engine.vote(id, b).catch((e) => engine.note(engine.get(id), `Vote failed: ${e.message}`)); return json(res, 200, { ok: true });
     case 'vote-control': engine.voteControl(id, b); return json(res, 200, { ok: true });
     case 'work-copy': background(engine.useWorkCopy(open, 'The chair asked for it.')); return json(res, 200, { ok: true });
-    case 'adjourn': background(engine.adjourn(id)); return json(res, 200, { ok: true });
+    case 'pause': return json(res, 200, { finishing: engine.hold(id) });
+    case 'move-seats': background(engine.moveSeats(id, b.from, b.to)); return json(res, 200, { ok: true });
+    case 'adjourn':
+      // the chair is shown what never arrived first, on whichever screen they press Adjourn
+      if (undelivered(open).length && b.anyway !== true) return json(res, 409, { error: `${undelivered(open).length} piece${undelivered(open).length === 1 ? '' : 's'} of assigned work ${undelivered(open).length === 1 ? 'has' : 'have'} not arrived. Reload this page, then choose Adjourn to see what is missing.`, undelivered: undelivered(open).map((t) => t.id) });
+      background(engine.adjourn(id)); return json(res, 200, { ok: true });
     case 'export-files': return json(res, 200, await engine.exportFiles(id));
     case 'bundle.zip': {
       const name = `${safeName(open.title, 60)}.zip`;

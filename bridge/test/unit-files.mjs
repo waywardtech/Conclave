@@ -130,6 +130,37 @@ transcript: [
   { id: 'd1', kind: 'msg', from: ada.id, ts: 3, text: `# Scene 1\n${words(300)}` }, { id: 'n2', kind: 'msg', from: ada.id, ts: 4, text: 'Scene 1 is done, see above.' }, { id: 'd2', kind: 'msg', from: ada.id, ts: 5, text: `# Scene 1\n${words(290)}` }] });
 check('an older meeting is put right when it opens: the link moves to the delivery, repeats become versions', old.assets.length === 2 && old.assets[0].msgId === 'd0' && old.assets[1].versions.map((v) => v.msgId).join() === 'd1,d2' && old.assets[1].msgId === 'd2', JSON.stringify(old.assets.map((a) => [a.title, a.versions.map((v) => v.msgId)])));
 
+// what an 18-seat meeting logged by mistake: instructions as titles, notes about a piece, and two pieces as one
+{
+  const g = engine.create({ title: 'Log', styleId: 'roundtable', workspace: path.join(tmp, 'Log'), settings: { floor: 'chair' }, seats: [{ provider: 'claude', name: 'Ada', role: 'Writer' }, { provider: 'codex', name: 'Bo', role: 'Designer' }, { provider: 'claude', name: 'Cy', role: 'Producer', facilitator: true }] });
+  const [a, b, c] = g.seats, titles = () => g.assets.map((x) => x.title).join('|');
+  script = () => `I am blocked: I cannot open the saved files. ${words(60)}`;
+  await engine.giveFloor(g.id, a.id, 'Deliver in full in the room as [[ASSET: 16-Check]].');
+  check('a reply that says it could not do the work is not logged as the delivery', !g.assets.length && g.tasks[0].status === 'missing' && /could not do it/.test(g.tasks[0].why), titles());
+  script = () => words(80);
+  await engine.giveFloor(g.id, a.id, 'File changes are allowed for this task only.\nDeliver it as [[ASSET: 16-Check]].');
+  check('untagged work is named by the title the task gave it, never by its instructions', titles() === '16-Check' && g.tasks[1].status === 'delivered', titles());
+  check('a title with its own number is not numbered again', tree(path.join(tmp, 'Log')).some((f) => f.endsWith('assets/16-Check.md')), tree(path.join(tmp, 'Log')).join('|'));
+  script = () => `Merged the list. ${words(12)} [[ASSET: 16-Check]] [[ASSET: 99-Something-else]]`;
+  await engine.giveFloor(g.id, c.id);
+  check("a facilitator's short note about a piece is not a delivery", titles() === '16-Check', titles());
+  script = () => `Here are both.\n\n[[ASSET: 18-Ledger]]\n\n${words(70, 'ledger')}\n\n[[ASSET: 19-Copy]]\n\n${words(50, 'copy')}`;
+  await engine.giveFloor(g.id, b.id, 'Deliver the ledger and the copy.');
+  const two = tree(path.join(tmp, 'Log')).filter((f) => /1[89]-/.test(f)).map((f) => get(path.join(tmp, 'Log'), f));
+  check('two pieces in one message become two files, each with its own text', two.length === 2 && /ledger69/.test(two[0]) && !/copy1/.test(two[0]) && /copy49/.test(two[1]) && !/ledger1/.test(two[1]), titles());
+  script = () => `Write \`[[ASSET: title]]\` above each piece. ${words(50)}`;
+  await engine.giveFloor(g.id, a.id);
+  check('a quoted tag is not used', g.assets.length === 3, titles());
+  script = () => `# Long\n\n${words(900, 'long')}\n\n[[ASSET: 20-Long]]`;
+  await engine.giveFloor(g.id, a.id, 'Write the long one.');
+  script = () => `# Long\n\n${words(900, 'newer')}\n\n[[ASSET: 20-Long v2 (clean)]]`;
+  await engine.giveFloor(g.id, a.id, 'Revise the long one.');
+  check('“v2” in a title makes a new version, not a second piece', g.assets.length === 4 && g.assets.at(-1).versions.length === 2 && /newer899/.test(get(path.join(tmp, 'Log'), tree(path.join(tmp, 'Log')).find((f) => /assets\/20-Long\.md$/.test(f)))), titles());
+  calls = []; script = () => 'Read it. [[PASS]]';
+  await engine.giveFloor(g.id, b.id);
+  check('a message cut short in a prompt says which file holds all of it', /trimmed; the full text is in the project folder at Meetings\/.*\/assets\/20-Long\.md/.test(calls[0].prompt) && /Deliveries saved in the project folder/.test(calls[0].prompt));
+}
+
 // ---------------------------------------------------------------- the record: export any time
 fs.appendFileSync(path.join(root, 'assets', '02_Scene 12 the café.md'), '\nMy own margin note.');
 m.asks.push({ id: 'q1', from: bo.id, text: 'Colour or black and white?', open: true, ts: Date.now() });

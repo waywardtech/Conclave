@@ -100,6 +100,7 @@ try {
   await page.fill('#chairName', 'Dan');
   await page.fill('#docPaste', 'Chapter one text goes here.');
   await page.click('#addPaste');
+  check('pasted text is named after its first line', /Chapter one text goes here/.test(await page.$eval('#docList', (e) => e.innerText)));
   check('the room works three rounds before checking in, by default', await page.inputValue('#autoRounds') === '3');
   await page.fill('#autoRounds', '1'); // the checks below count the replies to one round
   await page.screenshot({ path: path.join(tmp, 'home.png'), fullPage: true });
@@ -170,6 +171,7 @@ try {
 
   // adjourn + minutes into the Drive folder
   await page.click('#endBtn');
+  await page.click('#endOk');
   check('adjourn collects pickup notes from every seat', await waitFeed(/Pickup notes saved for 4 of 4/, 40000));
   const minutes = fs.readdirSync(path.join(dataDir, 'minutes'));
   const md = fs.readFileSync(path.join(dataDir, 'minutes', minutes[0]), 'utf8');
@@ -179,6 +181,7 @@ try {
 
   // resume: same meeting, full history, pickups in the briefing
   await page.click('#resumeBtn');
+  await page.click('#resumeOk');
   const resumedOk = await waitFeed(/of 4 present[\s\S]*Meeting adjourned[\s\S]*of 4 present/);
   if (!resumedOk) console.log("FEED TAIL:", (await feedText()).slice(-1200));
   check("resume continues the same meeting", resumedOk);

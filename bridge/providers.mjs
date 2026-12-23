@@ -41,15 +41,17 @@ export function cleanError(...texts) {
 /** Windows gives a program that crashed an exit code from 0xC0000000 up. Returns that code to show, or null. */
 export const crashCode = (code) => (code >= 0xC0000000 && code < 0xD0000000 ? `0x${code.toString(16).toUpperCase()}` : null);
 
-/** Why an app failed, when it is something the chair can put right: 'retired' | 'trust' | 'memory' | 'crash' | 'auth' | 'limit' | null. */
+/** Why an app failed, when it is something the chair can put right: 'retired' | 'trust' | 'memory' | 'crash' | 'credits' | 'auth' | 'limit' | null. */
 export function failureReason(msg = '', raw = '') {
   // these two come first: their messages mention signing in, which would not help
   if (/no longer supported for Gemini Code Assist|migrate to the Antigravity suite/i.test(raw || msg)) return 'retired';
   if (/not running in a trusted (directory|folder|workspace)|--skip-trust|TRUST_WORKSPACE/i.test(raw || msg)) return 'trust';
   if (/cannot allocate memory|out of memory|not enough memory|ENOMEM/i.test(msg)) return 'memory';
   if (/crashed \(Windows code/.test(msg)) return 'crash';
+  // wording from Codex CLI 0.179.0 and Claude Code 2.1.302. Unlike a usage limit, waiting does not clear these
+  if (/out of (credits|usage)|credit balance is too low|(credit|spend) limit/i.test(msg)) return 'credits';
   if (/401|unauthori[sz]ed|not logged in|log ?in|sign ?in|auth method|authenticat|credential|api key|missing bearer/i.test(msg)) return 'auth';
-  if (/usage limit|rate limit|quota|429|resource.?exhausted|too many requests|limit reached/i.test(msg)) return 'limit';
+  if (/usage limit|rate limit|quota|429|resource.?exhausted|too many requests|limit reached|(hit|reached) your ([\w-]+ ){0,3}limit/i.test(msg)) return 'limit';
   return null;
 }
 
@@ -62,6 +64,7 @@ export function explain(p, msg = '', raw = '', bin = '') {
     case 'crash': return `${msg} · It stopped before it could answer. That can happen when the computer is short of memory: close programs you do not need, then try again.`;
     // every turn starts the app afresh, so a new sign-in is picked up by the next one
     case 'auth': return `${msg} · ${p.app} is not signed in on this computer: open a terminal, run \`${p.login || p.cmd}\` and sign in, then try again. Conclave Studio does not need a restart.${p.signInNote ? ` ${p.signInNote}` : ''}${bin ? ` (Conclave Studio runs ${bin}.)` : ''}`;
+    case 'credits': return `${msg} · The ${p.app} account has run out of credits or reached its spending limit, so every seat on ${p.app} is affected. Add credits or raise the limit, then try again, or switch those seats to another app.`;
     case 'limit': return `${msg} · ${p.app} has hit a usage limit. Try again later, or switch this seat to another app.`;
     default: return msg;
   }
@@ -282,7 +285,9 @@ export async function probeFolder(provider, dir, { write = false, trust = true, 
   write = write && canBuild(provider);
   const id = crypto.randomBytes(3).toString('hex'), word = crypto.randomBytes(4).toString('hex');
   const given = path.join(dir, `conclave-check-${id}.txt`), made = path.join(dir, `conclave-check-${id}-reply.txt`);
-  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(given, `${word}\n`); } catch (e) { return { ok: false, read: false, write: write ? false : null, kind: 'folder', error: `Conclave Studio cannot write in ${dir} (${e.code || e.message}). Choose another folder.` }; }
+  const tidy = () => { for (const f of [given, made]) try { fs.rmSync(f, { force: true }); } catch { /* a cloud drive can hold it a moment; it is a few bytes */ } };
+  // a full disk creates the file and then fails to fill it, so it is cleared away here too
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(given, `${word}\n`); } catch (e) { tidy(); return { ok: false, read: false, write: write ? false : null, kind: 'folder', error: `Conclave Studio cannot write in ${dir} (${e.code || e.message}). Choose another folder.` }; }
   const has = (file) => { try { return fs.readFileSync(file, 'utf8').includes(word); } catch { return false; } };
   try {
     const r = await ask({
@@ -292,5 +297,5 @@ export async function probeFolder(provider, dir, { write = false, trust = true, 
     let wrote = write ? has(made) : null;
     for (let i = 0; write && r.ok && !wrote && i < 10; i++) { await new Promise((res) => setTimeout(res, 200)); wrote = has(made); }
     return { ok: r.ok, read: !!r.ok && r.text.includes(word), write: wrote, ms: r.ms, kind: r.kind || null, reason: r.reason || null, error: r.error || null };
-  } finally { for (const f of [given, made]) try { fs.rmSync(f, { force: true }); } catch { /* a cloud drive can hold it a moment; it is a few bytes */ } }
+  } finally { tidy(); }
 }

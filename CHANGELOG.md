@@ -1,7 +1,54 @@
 # Changelog
 
-## Unreleased
+## 2.3.2 (not yet released): meetings that keep going, and decisions that hold
 
+From two more production runs with 18 seats, checked against the saved meeting and the diagnostics log.
+
+**When an app fails**
+
+- **Move all its seats at once.** When an app is out of credits or over a limit, the room says which seats are
+  affected and offers to move them to another app. Each takes a handoff note built from the meeting record.
+- **Pause and Resume.** **Pause** lets running turns finish and starts nothing new. **Resume** asks which seats take
+  part, and the roll call is optional.
+- **Time for long work.** Assigned work gets ten minutes unless you set another limit. **Retry** after a turn ran out
+  of time allows twice as long and asks the seat to work in parts.
+- **One more try by itself** for a talk turn whose app crashed or ran out of memory. A build turn is not repeated.
+
+**Files**
+
+- **You can see what a seat may do with files.** Its card says "reads files" or "builds", and the room is told when you
+  change it. **Assign** can let a seat change project files for that piece of work only.
+- **Seats know where the deliveries are.** Every seat gets the path of each saved delivery, and a message that was cut
+  short in a prompt names the file that has all of it.
+- **The asset log lists deliveries only.** Instructions, a facilitator's short notes, quoted tags and "I am blocked"
+  replies are no longer logged as pieces of work. A message with several pieces is saved as several files.
+  A piece titled "v2" becomes a new version of the first one.
+- **A manifest.** `manifest.md` lists the current version of each delivery and what never arrived.
+- **Shorter minutes.** `minutes.md` leaves the transcript out, and `transcript.md` has everything. To rebuild a
+  meeting on another computer, import `transcript.md` or the minutes in the save folder.
+- **The folder check cleans up after itself** when the disk is full.
+
+**Decisions**
+
+- **Rulings.** Your answers to seats' questions are numbered on the new **Rulings** tab, where you can add, replace or
+  remove one. Every seat gets them on every turn, and a question they already answer does not come back to you.
+- **Test runs.** A meeting marked as a test run labels its decisions and approvals as hypothetical.
+- **Adjourn checks for missing work.** Assigned work that never arrived is listed first. You can chase it, drop it or
+  adjourn anyway, and the record says what was missing.
+- **An abstention is not a spoiled ballot,** and a spoiled ballot shows what the seat said.
+
+**Smaller changes**
+
+- Starting a message with "Next item" or "Move on to item 5" moves the agenda.
+- You can assign work to a busy seat: it starts when its turn ends.
+- Pasted text can be named, and otherwise takes its first line as its name.
+- Extra rules copied from an earlier meeting are pointed out, so that old ones are not carried over by accident.
+
+- **An app that is out of credits says so.** Codex's "Your workspace is out of credits" was shown with no advice.
+  The seat now says that every seat on that app is affected, and to add credits or switch those seats to another
+  app. Convene gives the same advice before the meeting starts, even if the app answered a few minutes earlier.
+- **More usage limits are recognised,** including Claude Code's "You've hit your session limit". The message
+  still says when the limit resets.
 - **The README starts with a two-minute trial** that uses Demo seats, so no AI apps are needed, and says that
   Edge Conclave Studio was formerly Conclave.
 - **The screenshots show version 2.3.1** under its current name. They are staged, as before.

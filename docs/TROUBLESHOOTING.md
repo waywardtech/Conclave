@@ -102,9 +102,25 @@ in rounds and votes so the room does not fill with the same error.
 
 ---
 
+## "has run out of credits or reached its spending limit"
+
+**Message.** `Codex failed (exit 1): ERROR: Your workspace is out of credits`, or `Claude Code failed (exit 1): Credit
+balance is too low`.
+
+**Cause.** The account behind that app has no credits left, or has reached the spending limit set for it. Every seat
+on that app fails until that changes. Waiting does not usually help.
+
+**Fix.** Add credits or raise the limit, or ask whoever manages the workspace to, then press **Retry** on each seat.
+To carry on now, choose an app beside **Move seats** above the message box: every seat on the app that ran out moves
+at once. You can also switch one seat at a time from its card.
+
+---
+
 ## "has hit a usage limit"
 
-**Cause.** The subscription behind that app has reached its limit for now.
+**Message.** For example, `Claude Code failed (exit 1): You've hit your session limit · resets 8:40pm`.
+
+**Cause.** The subscription behind that app has reached its limit for now. Every seat on that app shares it.
 
 **Fix.** Wait for the limit to reset, or switch the seat to another app from its card. Smaller turns
 help: talk turns without a project folder are the cheapest, and **Words per turn** in Settings

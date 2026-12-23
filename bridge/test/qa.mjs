@@ -69,6 +69,15 @@ check('an app that runs out of memory says what to do', full.reason === 'memory'
 check('a Windows crash code is told apart from an ordinary exit', crashCode(3221226505) === '0xC0000409' && [0, 1, 137, 4294967295].every((n) => crashCode(n) === null));
 const crashed = 'Codex crashed (Windows code 0xC0000409)';
 check('and a crash is explained without blaming the sign-in', failureReason(crashed) === 'crash' && /short of memory/.test(explain(PROVIDERS.codex, crashed)) && !/signed in/.test(explain(PROVIDERS.codex, crashed)));
+const spent = {};
+for (const k of ['codex', 'claude']) spent[k] = await ask({ provider: k, prompt: '— Dan (Chair, Chair): SPENTTEST', cwd: path.join(tmp, 'work', k), timeoutMs: 15000, config: cfg });
+check('an app that is out of credits says so, and what to do', spent.codex.reason === 'credits' && /workspace is out of credits/.test(spent.codex.error) && /Add credits .* or switch those seats to another app/.test(spent.codex.error) && !/Try again later|signed in/.test(spent.codex.error), spent.codex.error);
+check('a session limit is a usage limit, and still says when it resets', spent.claude.reason === 'limit' && /resets 8:40pm/.test(spent.claude.error) && /hit a usage limit\. Try again later/.test(spent.claude.error), spent.claude.error);
+// other wording found in the same two programs
+const reasons = { credits: ["You've reached your workspace credit limit", 'Your workspace is out of credits. Add credits to continue.', 'Credit balance is too low', 'Your org is out of usage · contact your admin', "You've hit your monthly spend limit."], limit: ["You've hit your limit · resets 3pm", "You've hit your usage limit. Upgrade to Plus to continue using Codex", "You've reached your usage limit. Increase your limits to continue using codex."] };
+const wrong = Object.entries(reasons).flatMap(([want, all]) => all.filter((t) => failureReason(`Codex failed (exit 1): ${t}`) !== want));
+check('the other ways these apps say it are told apart too', !wrong.length, wrong.join(' | '));
+check('an error that only mentions a limit is not taken for one', failureReason('Codex failed (exit 1): context limit exceeded') === null && failureReason('Codex failed (exit 1): the file is over your size limits') === null);
 const gem = calls().filter((c) => c.kind === 'gemini').at(-1);
 check('gemini is asked for JSON output', gem.args.join(' ').includes('--output-format json'));
 const okG = await ask({ provider: 'gemini', prompt: '- Your name: Gee\n## Your turn now\nHi', cwd: path.join(tmp, 'work', 'g'), timeoutMs: 15000, config: cfg });

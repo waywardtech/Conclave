@@ -29,7 +29,7 @@ export function assetText(m, asset, version) {
   const v = version ? asset.versions?.[version - 1] : asset.versions?.at(-1);
   const msgId = v ? v.msgId : asset.msgId;
   const x = msgId ? m.transcript.find((t) => t.id === msgId) : null;
-  return x?.text || null;
+  return v?.text || x?.text || null; // one message can deliver several pieces: then each keeps its own part
 }
 
 function assetMarkdown(m, asset, n) {
@@ -49,7 +49,7 @@ const madeFile = (m, v) => (m.transcript.find((x) => x.id === v.msgId)?.changed 
 /** Where each version of one asset belongs: the latest in `assets`, older ones in `assets/_superseded`. */
 export function assetFiles(m, asset) {
   const nn = String(m.assets.indexOf(asset) + 1).padStart(2, '0');
-  const base = `${nn}_${safeName(asset.title)}`;
+  const base = asset.plain ? safeName(asset.title) : `${nn}_${safeName(asset.title)}`;
   return (asset.versions || []).map((v, i, all) => {
     const n = i + 1;
     const text = assetMarkdown(m, asset, n);
@@ -59,6 +59,7 @@ export function assetFiles(m, asset) {
 
 function decisionsMarkdown(m) {
   const L = [`# Decisions: ${oneLine(m.title)}`, ''];
+  if (m.settings.testRun) L.push('**This was a test run. Every decision and approval below is hypothetical: none of it is real consent.**', '');
   const votes = m.votes.filter((v) => v.result);
   L.push('## Votes', '');
   if (!votes.length) L.push('No votes were taken.', '');
@@ -69,16 +70,19 @@ function decisionsMarkdown(m) {
     // a secret ballot keeps no names, so there is nothing to print for it
     const named = v.ballots.filter((b) => b.seatId);
     if (named.length && v.visibility !== 'secret') {
-      for (const b of named) L.push(`- **${nameOf(m, b.seatId)}:** ${b.choice ? b.choice.map((i) => oneLine(v.options[i])).join(' > ') : b.absent ? 'absent' : 'spoiled'}${b.choice && b.reason ? `. ${oneLine(b.reason)}` : ''}`);
+      for (const b of named) L.push(`- **${nameOf(m, b.seatId)}:** ${b.choice ? b.choice.map((i) => oneLine(v.options[i])).join(' > ') : b.absent ? 'absent' : b.abstained ? 'abstained' : 'spoiled (no choice could be read)'}${!b.absent && b.reason ? `. ${oneLine(b.reason)}` : ''}`);
       L.push('');
     }
   }
   if (m.motions.length) { L.push('## Motions', ''); for (const o of m.motions) L.push(`- ${oneLine(o.text)} (${nameOf(m, o.by)}, ${o.status})`); L.push(''); }
-  const ruled = (m.asks || []).filter((a) => a.answerId).map((a) => ({ a, x: m.transcript.find((t) => t.id === a.answerId) })).filter(({ x }) => x);
-  if (ruled.length) {
-    L.push("## The chair's rulings", '', 'What a seat asked the chair to decide, and what the chair said next.', '');
-    for (const { a, x } of ruled) L.push(`- **${nameOf(m, a.from)} asked:** ${oneLine(a.text)}`, `  **${m.chair.name}:** ${oneLine(x.text)}`);
-    L.push('');
+  if (m.rulings?.length) {
+    L.push("## The chair's rulings", '', "Each one is the chair's own words, with the question it answered and when. A replaced ruling stays here for the record.", '');
+    for (const r of m.rulings) {
+      const by = m.rulings.find((x) => x.replaces === r.id);
+      L.push(`### Ruling ${r.n}${m.settings.testRun ? ' (hypothetical)' : ''}${by ? ` (replaced by ruling ${by.n})` : ''}`, '');
+      for (const a of r.asks || []) L.push(`- **${nameOf(m, a.from)} asked:** ${oneLine(a.text)}`);
+      L.push(`${r.asks?.length ? '  ' : '- '}**${m.chair.name}:** ${oneLine(r.text)}`, `- ${r.msgId ? 'Said in the room' : 'Recorded by the chair on the Rulings tab'}, ${stamp(r.ts)}`, '');
+    }
   }
   return L.join('\n');
 }
@@ -95,6 +99,24 @@ function actionsMarkdown(m) {
   return L.join('\n');
 }
 
+/** One current version of each delivery, and what never arrived: where to look before using any of it. */
+function manifestMarkdown(m) {
+  const cell = (s) => oneLine(s).replace(/\|/g, '\\|');
+  const L = [`# Manifest: ${oneLine(m.title)}`, '', 'The current version of each delivery. Use these files; anything in assets/_superseded has been replaced.', ''];
+  if (!m.assets.length) L.push('Nothing has been delivered yet.', '');
+  else {
+    L.push('| # | Delivery | From | Version | Words | Delivered | File |', '| --- | --- | --- | --- | --- | --- | --- |');
+    m.assets.forEach((a, i) => L.push(`| ${i + 1} | ${cell(a.title)} | ${cell(nameOf(m, a.from))} | ${a.versions?.length || 1} | ${a.words || 0} | ${a.ts ? stamp(a.ts) : ''} | ${cell(assetFiles(m, a).at(-1)?.path || a.file || 'in the transcript')} |`));
+    L.push('');
+  }
+  const late = undelivered(m);
+  if (late.length) L.push('## Assigned but not delivered', '', ...late.map((t) => `- ${nameOf(m, t.seatId)}: ${oneLine(t.text).slice(0, 300)} (${oneLine(t.why || 'still in progress')})`), '');
+  return L.join('\n');
+}
+
+/** Work the chair assigned that has not arrived, and that the chair has not dropped. */
+export const undelivered = (m) => (m.tasks || []).filter((t) => !['delivered', 'dropped'].includes(t.status));
+
 function pickupsMarkdown(m) {
   const L = [`# Pickup notes: ${oneLine(m.title)}`, '', 'What each seat carries into the next session.', ''];
   const got = m.seats.filter((s) => s.pickup);
@@ -106,7 +128,9 @@ function pickupsMarkdown(m) {
 /** Every file of a meeting's record, with paths relative to the meeting's own folder. */
 export function bundleFiles(m) {
   return [
-    { path: 'minutes.md', text: minutesMarkdown(m) },
+    { path: 'manifest.md', text: manifestMarkdown(m) },
+    { path: 'minutes.md', text: minutesMarkdown(m, { short: true }) },
+    { path: 'transcript.md', text: minutesMarkdown(m) },
     { path: 'decisions.md', text: decisionsMarkdown(m) },
     { path: 'actions.md', text: actionsMarkdown(m) },
     { path: 'pickups.md', text: pickupsMarkdown(m) },
