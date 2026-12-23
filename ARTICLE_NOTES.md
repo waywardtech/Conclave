@@ -15,7 +15,7 @@ as one; no quotations have been recorded yet. Request interviews and quotes thro
 | Conclave 2.1 (quality pass against the real apps): 6 December 2026; point release 2.1.1 the same day | [Release notes](docs/releases/2.1.0.md), [2.1.1](docs/releases/2.1.1.md) |
 | Conclave 2.2 (Antigravity CLI seats, talk-only): 7 December 2026 | [Release notes](docs/releases/2.2.0.md) |
 | Edge Conclave Studio 2.3, renamed from Conclave (app switching, dismiss, roles, flipchart, facilitator lists and files, work lines, 30 personas with sigils): 14 December 2026 | [Release notes](docs/releases/2.3.0.md) |
-| Edge Conclave Studio 2.3.1 (project folders on Google Drive, app checks before a meeting, deliveries as files, chair's vote controls): 21 December 2026 | [Release notes](docs/releases/2.3.1.md) |
+| Edge Conclave Studio 2.3.1 (project folders on Google Drive, app checks before a meeting, deliveries as files, chair's vote controls): 22 December 2026 | [Release notes](docs/releases/2.3.1.md) |
 | 33 meeting formats in five groups (8 build, 12 councils, 7 debate, 5 discussion, 1 blank); 12 fast starts | `lib/styles.js`, `lib/styles-more.js` |
 | AI apps supported: Claude Code, Codex (ChatGPT plan), Gemini CLI, Antigravity CLI (talk seats only), plus a built-in demo seat | `bridge/providers.mjs` |
 | No API keys, accounts, server or analytics | [PRIVACY.md](PRIVACY.md), source |

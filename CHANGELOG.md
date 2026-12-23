@@ -4,7 +4,7 @@
 
 Nothing yet.
 
-## 2.3.1 (21 December 2026): files that land where they belong
+## 2.3.1 (22 December 2026): files that land where they belong
 
 Fixes from the first full production run: 18 seats, 93 minutes, a project folder on Google Drive. Its Test
 Log numbers are given in brackets.
