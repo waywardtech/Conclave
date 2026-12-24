@@ -26,8 +26,11 @@ for (const kind of ['claude', 'codex', 'gemini']) {
 }
 const providers = Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, { bin: v }]));
 
+// each server gets its own port: two on the same one would leave the later test talking to the earlier server
+let nextPort = 4600 + Math.floor(Math.random() * 250);
 function startServer(name, extraEnv = {}) {
-  const port = 4600 + Math.floor(Math.random() * 300);
+  const port = nextPort;
+  nextPort += 10;
   const cfg = path.join(tmp, `${name}-config.json`);
   fs.writeFileSync(cfg, JSON.stringify({ timeoutSec: 30, buildTimeoutSec: 60, providers }));
   const env = { ...process.env, CONCLAVE_CONFIG: cfg, CONCLAVE_DATA: path.join(tmp, `${name}-data`), CONCLAVE_PORT: String(port), FAKE_LOG: LOG, CONCLAVE_TICK_MS: '400', ...extraEnv };
@@ -37,7 +40,10 @@ function startServer(name, extraEnv = {}) {
   proc.stderr.on('data', (d) => { srv.out += d; });
   return srv;
 }
-async function ready(srv) { for (let i = 0; i < 60 && !srv.out.includes('is running'); i++) await sleep(100); }
+async function ready(srv) {
+  for (let i = 0; i < 150 && srv.proc.exitCode === null && !srv.out.includes('is running'); i++) await sleep(100);
+  if (!srv.out.includes('is running')) throw new Error(`the test server on port ${srv.port} did not start: ${srv.out.trim() || 'no output'}`);
+}
 const apiOf = (srv) => async (p, body, method = body ? 'POST' : 'GET') => {
   const r = await fetch(`${srv.base}/api/${p}`, { method, headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
