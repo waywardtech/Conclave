@@ -2,6 +2,7 @@
 // The room only re-renders what changed, so text you are selecting, a menu you have open or a
 // field you are typing in is never swept away by a seat finishing its turn.
 import { renderMarkdown, escapeHtml as esc } from '/lib/markdown.js';
+import { markChanges } from '/lib/compare.js';
 import { STYLES, TEMPLATES, FLOOR_MODES, CATEGORIES, getStyle } from '/lib/styles.js';
 import { readyPersonas, getPersona, PERSONA_DISCLAIMER, PERSONA_KINDS } from '/lib/personas.js';
 import { sigilSvg } from '/lib/sigils.js';
@@ -254,7 +255,7 @@ function healthCard() {
 let READY = null; // {key, running, res}
 const seatBuilds = (s) => !!(s.build && provBuilds(s.provider) && draft.workspace);
 const readyAsk = () => {
-  const apps = [...new Set(draft.seats.map((s) => s.provider))].filter((id) => id !== 'demo').map((provider) => ({ provider, build: draft.seats.some((s) => s.provider === provider && seatBuilds(s)) }));
+  const apps = [...new Set(draft.seats.map((s) => s.provider))].filter((id) => id !== 'demo').map((provider) => ({ provider, seats: draft.seats.filter((s) => s.provider === provider).map((s) => s.name), build: draft.seats.some((s) => s.provider === provider && seatBuilds(s)) }));
   return { apps, workspace: draft.workspace || null, trust: draft.settings.geminiTrust !== false };
 };
 
@@ -732,6 +733,8 @@ async function openAdjourn() {
   $('#endMissing').innerHTML = left.length ? `<p style="margin:0" class="needwarn"><b>${left.length} piece${left.length === 1 ? '' : 's'} of assigned work ${left.length === 1 ? 'has' : 'have'} not arrived:</b></p>
     <ul class="missing">${left.map((t) => `<li><b>${esc(nameOf(t.seatId))}</b>: ${esc(t.text.slice(0, 160))}${t.text.length > 160 ? '…' : ''}<br><span class="muted small-print">${esc(taskState(t))}</span></li>`).join('')}</ul>
     <p class="muted small-print" style="margin:0">To chase or drop any of it, keep the meeting open and use the Work tab. If you adjourn, the record lists what never arrived.</p>` : '';
+  const owed = M.actions.filter((a) => !a.done && a.owner).length;
+  if (owed) $('#endMissing').innerHTML += `<p class="muted small-print" style="margin:0">${owed} action${owed === 1 ? ' is' : 's are'} still open. Each owner is asked to close the ones that are finished.</p>`;
   $('#endOk').textContent = left.length ? 'Adjourn anyway' : 'Adjourn';
   if (await sheet($('#endDlg')) !== 'ok') return;
   await post(`meetings/${id}/adjourn`, { anyway: left.length > 0 }).catch((err) => toast(err.message, true));
@@ -763,6 +766,7 @@ function seatStatus(s) {
   if (s.held === 'line') return '<div class="st">Waiting to start: four seats at a time</div>';
   if (s.benched) return `<div class="st err">Sitting out after ${s.benched.missing ? 'its app could not be found' : 'failed turns'}: ${esc(s.benched.reason || '')}</div>`;
   if (s.status === 'error') return `<div class="st err">${esc(s.lastError || 'Error')}</div>`;
+  if (s.outOf) return `<div class="st err">${esc(provName(s.provider))} ${s.outOf === 'credits' ? 'is out of credits' : 'has hit its usage limit'}: not ready until it answers again</div>`;
   if (s.held) return '<div class="st">Starts its build turn when the vote closes</div>';
   const hand = M.hands.includes(s.id);
   return `<div class="st">${s.muted ? 'Muted: still in the room and following along, but does not speak' : hand ? '✋ Wants the floor' : s.lastMs ? `Ready · last answer ${fmtElapsed(Math.round(s.lastMs / 1000))}` : 'Ready'}</div>`;
@@ -780,7 +784,7 @@ function renderSeats() {
   const lastErr = (s) => M.transcript.findLast((x) => x.kind === 'error' && x.seatId === s.id && x.retry && !x.retried);
   const seats = M.seats.filter((s) => !s.removed);
   const gone = M.seats.filter((s) => s.removed);
-  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.stance, s.usualRole, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, s.work, s.held, lastErr(s)?.id]), gone.map((s) => s.id), M.hands, !!M.workspace, STATE.health]);
+  const sig = JSON.stringify([seats.map((s) => [s.id, s.name, s.role, s.stance, s.usualRole, s.provider, s.model, s.status, s.working, s.since, s.lastError, s.muted, s.benched, s.build, s.facilitator, s.lastMs, s.personaId, s.work, s.held, s.outOf, lastErr(s)?.id]), gone.map((s) => s.id), M.hands, !!M.workspace, STATE.health]);
   if (sig !== sigs.seats) {
     sigs.seats = sig;
     const el = $('#seats');
@@ -930,7 +934,7 @@ async function toggleNotify() {
 }
 
 function sideSig() {
-  const pick = { board: [M.pages, M.page, viewPage, boardDirty], work: [M.seats, M.actions, M.tasks], files: [filesData, M.fileNotes, M.workCopy], agenda: M.agenda, rulings: [M.rulings, M.settings.testRun], list: [M.list, M.listCap, showAside], actions: [M.actions, showAside], motions: M.motions, votes: M.votes, assets: [M.assets, M.workspace] }[sideTab];
+  const pick = { board: [M.pages, M.page, viewPage, boardDirty], work: [M.seats, M.actions, M.tasks], files: [filesData, M.fileNotes, M.workCopy], agenda: M.agenda, rulings: [M.rulings, M.settings.testRun], list: [M.list, M.listCap, showAside], actions: [M.actions, showAside], motions: M.motions, votes: [M.votes, M.assets], assets: [M.assets, M.signs, M.workspace] }[sideTab];
   return JSON.stringify([sideTab, pick, M.seats.map((s) => s.name), STATE.remote]);
 }
 
@@ -1057,7 +1061,7 @@ const fileNote = (a) => (a.file ? `<br><span title="${esc(a.file)}">📄 ${esc(a
 function renderSide() {
   const openActs = M.actions.filter((a) => !a.done).length;
   const shown = (key) => M[key].filter((i) => !i.archived).length;
-  const counts = { board: (M.pages || []).length || (M.board ? '•' : ''), work: '', files: '', agenda: M.agenda.length, rulings: (M.rulings || []).length, list: shown('list'), actions: openActs ? `${openActs}/${shown('actions')}` : shown('actions'), motions: M.motions.length, votes: M.votes.length, assets: M.assets.length };
+  const counts = { board: (M.pages || []).length || (M.board ? '•' : ''), work: '', files: '', agenda: M.agenda.length, rulings: (M.rulings || []).length, list: shown('list'), actions: openActs ? `${openActs}/${shown('actions')}` : shown('actions'), motions: M.motions.length, votes: M.votes.length, assets: M.assets.filter((a) => !a.retired).length };
   const labels = { board: 'Flipchart', work: 'Work', files: 'Files', agenda: 'Agenda', rulings: 'Rulings', list: 'List', actions: 'Actions', motions: 'Motions', votes: 'Votes', assets: 'Assets' };
   const tsig = JSON.stringify([sideTab, counts]);
   if (tsig !== sigs.tabs) {
@@ -1102,7 +1106,9 @@ function renderSide() {
     pane.innerHTML = `<ul class="items">${M.votes.slice().reverse().map((v) => {
       if (v.status === 'open' && v.roll) return openVoteHtml(v);
       const state = v.status === 'open' ? 'Counting…' : v.status === 'cancelled' ? 'Cancelled' : esc(v.options.map((o, i) => `${o}: ${v.result?.scores?.[i] ?? 0}`).join(' · ')) + (v.carried ? ` · carried: ${esc(v.winner)}` : ' · no decision') + (v.absent?.length ? `<br>Absent: ${esc(v.absent.map(nameOf).join(', '))}` : '');
-      return `<li><span class="grow"><b>${esc(v.question)}</b>${v.round > 1 ? ` <span class="pill">ballot ${v.round}</span>` : ''}<small>${state}</small></span>${(v.status === 'closed' && !v.carried) || v.status === 'cancelled' ? `<button class="small" data-reballot="${v.id}">Ballot again</button>` : ''}</li>`;
+      const since = (v.covers || []).filter((c) => { const a = M.assets.find((x) => x.id === c.assetId); return a && (a.retired || (a.versions?.length || 1) > c.version); });
+      const covers = v.covers?.length ? `<br><span title="${esc(v.covers.map((c) => `${c.title}: version ${c.version}`).join('\n'))}">Taken on ${v.covers.length} deliver${v.covers.length === 1 ? 'y' : 'ies'}${since.length ? `. <b class="needwarn">Out of date: ${esc(since.map((c) => c.title).join(', '))} changed since</b>` : ', none changed since'}</span>` : '';
+      return `<li><span class="grow"><b>${esc(v.question)}</b>${v.round > 1 ? ` <span class="pill">ballot ${v.round}</span>` : ''}<small>${state}${covers}</small></span>${(v.status === 'closed' && !v.carried) || v.status === 'cancelled' ? `<button class="small" data-reballot="${v.id}">Ballot again</button>` : ''}</li>`;
     }).join('') || '<li class="muted">Use 🗳 Vote to open a ballot.</li>'}</ul>`;
   }
   if (sideTab === 'assets') {
@@ -1110,10 +1116,15 @@ function renderSide() {
     const buttons = `<div class="row" style="justify-content:flex-start">${M.workspace && !STATE.remote ? '<button class="small" data-openws="1" style="flex:none">Open folder</button>' : ''}${STATE.remote ? '' : '<button class="small" id="addMat" style="flex:none">Share files from this PC…</button>'}</div>`;
     const exports = M.assets.length ? `<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="small" data-export="1" style="flex:none" title="Write the minutes, decisions, actions, pickup notes and every delivery to this meeting's folder, now">Export files</button><a class="btnlink" href="/api/meetings/${M.id}/bundle.zip" download><button class="small" type="button">Download .zip</button></a></div>` : '';
     const assetRow = (a) => {
-      const n = a.versions?.length || 1;
-      return `<li><span class="grow"><a href="#" data-goto="${a.msgId}" title="Go to the message that delivered this">${esc(a.title)}</a>${n > 1 ? ` <span class="pill">version ${n}</span>` : ''}<small>${esc(nameOf(a.from))}${a.loggedBy ? `, logged by ${esc(nameOf(a.loggedBy))}` : ''} · ${a.words || 0} words${fileNote(a)}</small></span>${a.msgId ? `<button class="small" data-readasset="${a.id}">Read</button>` : ''}</li>`;
+      const n = a.versions?.length || 1, d = a.versions?.at(-1)?.diff, p = a.pending;
+      if (a.retired) return `<li class="aside"><span class="grow">${esc(a.title)}<small>${esc(nameOf(a.from))} · retired ${ago(a.retired)}. Its text is in assets/_superseded.</small></span><span class="stack"><button class="small" data-readasset="${a.id}">Read</button><button class="small" data-assetop="restore:${a.id}">Bring back</button></span></li>`;
+      const many = (c, w) => `${c} ${w}${c === 1 ? '' : 's'}`;
+      const diff = d?.changes ? `<br>${many(d.changes, 'change')} from version ${n - 1}${d.unlisted ? `, <b class="needwarn">${d.unlisted} not listed by the seat</b>` : ', all listed by the seat'} · <a href="#" data-goto="" data-changes="${a.id}:${n}">See changes</a>` : '';
+      const signs = (M.signs || []).filter((s) => s.assetId === a.id).map((s) => `<br><span class="${s.version < n ? 'needwarn' : ''}">✍ ${esc(nameOf(s.seatId))}: ${esc(s.verdict)}, version ${s.version}${s.version < n ? ' (out of date)' : ''}</span>`).join('');
+      const wait = p ? `<div class="waiting"><b class="needwarn">A new version from ${esc(nameOf(p.from))} is waiting for you.</b> It has ${many(p.diff?.unlisted || 0, 'change')} the seat did not list. Version ${n} stays current until you decide.<div class="row" style="justify-content:flex-start;margin-top:4px"><button class="small primary" data-changes="${a.id}:0">See changes</button><button class="small" data-assetop="accept:${a.id}">Accept</button><button class="small" data-assetop="reject:${a.id}">Turn down</button></div></div>` : '';
+      return `<li><span class="grow"><a href="#" data-goto="${a.msgId}" title="Go to the message that delivered this">${esc(a.title)}</a>${n > 1 ? ` <span class="pill">version ${n}</span>` : ''}<small>${esc(nameOf(a.from))}${a.loggedBy ? `, logged by ${esc(nameOf(a.loggedBy))}` : ''} · ${a.words || 0} words${fileNote(a)}${diff}${signs}</small>${wait}</span>${a.msgId ? `<span class="stack"><button class="small" data-readasset="${a.id}">Read</button><button class="small quiet" data-assetop="retire:${a.id}" title="Take it out of use. Its text is kept with the older versions, and you can bring it back.">Retire</button></span>` : ''}</li>`;
     };
-    pane.innerHTML = `${folder}${buttons}<ul class="items">${M.assets.map(assetRow).join('') || '<li class="muted">Work you assign, and anything a seat logs with [[ASSET: title]], is listed here and saved as a file.</li>'}</ul>${exports}
+    pane.innerHTML = `${folder}${buttons}<ul class="items">${[...M.assets.filter((a) => !a.retired), ...M.assets.filter((a) => a.retired)].map(assetRow).join('') || '<li class="muted">Work you assign, and anything a seat logs with [[ASSET: title]], is listed here and saved as a file.</li>'}</ul>${exports}
       ${M.docs?.length ? `<h3>Materials</h3><ul class="items">${M.docs.map((d) => `<li><span class="grow">${d.kind === 'link' ? '🔗' : '📄'} ${esc(d.name)}${d.kind === 'link' && /^https?:/i.test(d.url) ? `<small><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url)}</a></small>` : d.chars ? `<small>${d.chars.toLocaleString()} characters</small>` : ''}</span></li>`).join('')}</ul>` : ''}`;
   }
 }
@@ -1150,17 +1161,24 @@ function renderStatus() {
   el.classList.toggle('hidden', !bits.length);
 }
 
+const nearText = (u) => `It has answered ${u.calls} calls in the last five hours, and it stopped after ${u.stop.calls} on ${new Date(u.stop.at).toLocaleDateString()}. Give it the most important work first, or move seats to another app. This is an estimate from Conclave Studio's own calls.`;
+
 /** Above the composer: what the room is waiting on you for, in plain words, and what to do about it. */
 function renderNeeds() {
   const asks = (M.asks || []).filter((a) => a.open);
   const paused = !running() && M.paused && M.paused.reason !== 'ask' && M.status === 'open' ? M.paused : null;
   const vote = M.votes.find((v) => v.status === 'open' && v.roll);
   const outs = M.status === 'open' ? M.appsOut || [] : [];
-  const sig = JSON.stringify([asks.map((a) => [a.id, a.also]), paused?.ts, running(), vote?.id, vote?.roll, outs]);
+  const held = M.assets.filter((a) => a.pending && !a.retired), move = M.status === 'open' ? M.moveAsk : null;
+  const near = M.status === 'open' ? (M.appUse || []).filter((u) => u.near && !outs.some((o) => o.provider === u.provider)) : [];
+  const sig = JSON.stringify([held.map((a) => [a.id, a.pending.msgId]), move?.ts, near.map((u) => [u.provider, u.calls]), asks.map((a) => [a.id, a.also]), paused?.ts, running(), vote?.id, vote?.roll, outs]);
   if (sig === sigs.needs) return;
   sigs.needs = sig;
   const el = $('#needs');
   const rows = asks.map((a) => `<div class="need"><span class="grow"><b class="why">Needs your decision</b><b>${esc([a.from, ...(a.also || [])].map(nameOf).join(', '))}</b> ${a.also?.length ? 'ask' : 'asks'}: ${esc(a.text)}</span><button class="small primary" data-answer="${a.id}" title="Reply to ${esc(nameOf(a.from))} in the message box">Answer</button><button class="small" data-askdone="${a.id}" title="Close this without answering">Not now</button></div>`);
+  if (move) rows.push(`<div class="need"><span class="grow"><b class="why">Move the agenda on?</b>${esc(move.text)}</span><button class="small primary" data-moveon="1">Move on</button><button class="small" data-movestay="1">Stay on this item</button></div>`);
+  for (const a of held) rows.push(`<div class="need"><span class="grow"><b class="why">A new version is waiting</b>${esc(nameOf(a.pending.from))} changed ${a.pending.diff?.unlisted || 0} thing${a.pending.diff?.unlisted === 1 ? '' : 's'} in “${esc(a.title)}” without listing ${a.pending.diff?.unlisted === 1 ? 'it' : 'them'}. Version ${a.versions.length} is still current.</span><button class="small primary" data-changes="${a.id}:0">See changes</button><button class="small" data-assetop="accept:${a.id}">Accept</button><button class="small" data-assetop="reject:${a.id}">Turn down</button></div>`);
+  for (const u of near) rows.push(`<div class="need"><span class="grow"><b class="why">${esc(u.app)} may be close to its limit</b>${esc(nearText(u))}</span><select data-moveto="${u.provider}" aria-label="App to move the ${esc(u.app)} seats to">${appOptions(STATE.providers.find((p) => p.id !== u.provider && p.id !== 'demo' && provOk(p.id) && !outs.some((x) => x.provider === p.id))?.id || 'demo', provShort)}</select><button class="small" data-moveseats="${u.provider}">Move ${u.seats === 1 ? 'the seat' : `${u.seats} seats`}</button></div>`);
   if (vote) {
     const p = voteProgress(vote);
     const who = p.left.slice(0, 3).map((r) => `${esc(nameOf(r.seatId))}${r.state === 'asking' ? ' (voting now)' : r.state === 'busy' ? ' (busy)' : ''}`).join(', ');
@@ -1218,14 +1236,31 @@ async function openAssign(seat, again = null) {
   const f = dlg.querySelector('form');
   f.reset();
   if (again) f.work.value = again.text;
+  const live = M.assets.filter((a) => !a.retired);
+  f.kind.innerHTML = `<option value="piece">A piece of work, saved as a file</option><option value="chat">An answer in the chat, no file</option>${live.length ? `<optgroup label="An edit: change only what I ask">${live.map((a) => `<option value="${a.id}">Edit ${esc(a.title)}</option>`).join('')}</optgroup>` : ''}`;
+  f.kind.value = again?.chat ? 'chat' : live.some((a) => a.id === again?.edit) ? again.edit : 'piece';
+  f.quiet.checked = !!again?.quiet;
+  if (again?.minutes) f.minutes.value = again.minutes;
+  const hint = () => {
+    const k = f.kind.value, a = live.find((x) => x.id === k);
+    const named = k === 'piece' && live.find((x) => x.title.length > 3 && f.work.value.toLowerCase().includes(x.title.toLowerCase()));
+    $('#assignKindHint').textContent = k === 'chat' ? 'The reply stays in the chat. Nothing is saved as a delivery.'
+      : a ? `The seat is told to change only what you ask and to list every line it touched. If it changes something it did not list, version ${a.versions?.length || 1} stays current until you decide.`
+        : named ? `This names “${named.title}”. To have only part of it changed, choose it above under “An edit”.` : 'The same title as a saved delivery makes a new version of it.';
+    $('#assignBuildRow').classList.toggle('hidden', !can || seat.build || k === 'chat');
+  };
+  f.kind.onchange = f.work.oninput = hint;
+  const use = (M.appUse || []).find((u) => u.provider === seat.provider);
+  $('#assignLimit').classList.toggle('hidden', !seat.outOf && !use?.near);
+  $('#assignLimit').textContent = seat.outOf ? `${provName(seat.provider)} ${seat.outOf === 'credits' ? 'is out of credits' : 'has hit its usage limit'}, so this will probably fail. Switch the seat to another app first.` : use?.near ? `${use.app} may be close to its limit. ${nearText(use)}` : '';
   $('#assignTitle').textContent = `Assign work to ${seat.name}`;
   const can = M.workspace && provBuilds(seat.provider);
   $('#assignHint').textContent = `${seat.build && can ? `${seat.name} can build: the work is done as files in the project folder, then reported here.` : `${seat.name} delivers the work in full in the room.`}${seat.status === 'thinking' ? ' It is busy, so it starts when its current turn ends.' : ''}`;
-  $('#assignBuildRow').classList.toggle('hidden', !can || seat.build);
+  hint();
   if (await sheet(dlg) !== 'ok') return;
-  const work = f.work.value.trim();
+  const work = f.work.value.trim(), kind = f.kind.value;
   if (work && again) await api(`meetings/${M.id}`, { method: 'PATCH', body: { dropTask: again.id } });
-  if (work) await post(`meetings/${M.id}/floor`, { seatId: seat.id, extra: work, minutes: Number(f.minutes.value) || 10, build: !!can && !seat.build && f.build.checked });
+  if (work) await post(`meetings/${M.id}/floor`, { seatId: seat.id, extra: work, minutes: Number(f.minutes.value) || 10, build: !!can && !seat.build && kind !== 'chat' && f.build.checked, chat: kind === 'chat', edit: ['piece', 'chat'].includes(kind) ? null : kind, quiet: f.quiet.checked });
 }
 
 /** Role…: a new role or stance, the facilitator's chair, or a swap with another seat. No rebriefing needed. */
@@ -1320,6 +1355,22 @@ async function openAsset(id) {
   $('#minCopy').onclick = () => { copyText(text); toast('Copied'); };
   $('#minClose').onclick = () => dlg.close();
   dlg.showModal();
+}
+
+/** What changed between two versions of a delivery, with what the seat did not list first. */
+async function openChanges(id, version) {
+  const c = await api(`meetings/${M.id}/asset-changes/${id}?version=${version}`);
+  const dlg = $('#minDlg');
+  $('#minTitle').textContent = `${c.title}: version ${c.from} to ${c.to}${c.pending ? ' (waiting for you)' : ''}`;
+  for (const b of ['#minSave', '#minExport', '#minZip', '#minVersion']) $(b).classList.add('hidden');
+  const marked = (other, text) => (other ? markChanges(other, text).map((p) => (p.changed ? `<mark>${esc(p.text)}</mark>` : esc(p.text))).join(' ') : esc(text));
+  const row = (x) => `<div class="chg">${x.before ? `<del><span class="sr-only">Before: </span>${marked(x.after, x.before)}</del>` : ''}${x.after ? `<ins><span class="sr-only">After: </span>${marked(x.before, x.after)}</ins>` : ''}</div>`;
+  const un = c.changes.filter((x) => !x.listed), ok = c.changes.filter((x) => x.listed);
+  $('#minBody').innerHTML = `${un.length ? `<h3>${c.hasList ? `Not in ${esc(c.by)}'s list of changes` : `${esc(c.by)} gave no list of changes`} (${un.length})</h3>${un.map(row).join('')}` : ''}${ok.length ? `<h3>Listed by ${esc(c.by)} (${ok.length})</h3>${ok.map(row).join('')}` : ''}${c.changes.length ? '<p class="muted small-print">Listed or not is judged from the words the seat used, so check the text itself when it matters.</p>' : '<p>Nothing changed except spacing or punctuation.</p>'}`;
+  $('#minCopy').onclick = () => { copyText(c.changes.map((x) => `${x.listed ? 'Listed' : 'NOT LISTED'}\n- ${x.before || '(nothing)'}\n+ ${x.after || '(removed)'}`).join('\n\n')); toast('Copied'); };
+  $('#minClose').onclick = () => dlg.close();
+  dlg.showModal();
+  $('#minBody').scrollTop = 0;
 }
 
 async function exportFiles() {
@@ -1460,6 +1511,15 @@ function bindRoom() {
       else if (d.voteskip || d.votenow) { const [voteId, seatId] = (d.voteskip || d.votenow).split(':'); await post(`meetings/${M.id}/vote-control`, { voteId, seatId, op: d.votenow ? 'now' : 'skip' }); }
       else if (d.showtab) showTab(d.showtab);
       else if (d.readasset) await openAsset(d.readasset);
+      else if (d.changes) { e.preventDefault(); const [id, v] = d.changes.split(':'); await openChanges(id, v); }
+      else if (d.assetop) {
+        const [op, assetId] = d.assetop.split(':'), a = M.assets.find((x) => x.id === assetId);
+        if (op === 'retire' && !confirm(`Retire “${a.title}”?\n\nSeats are told not to use it, and its file moves to assets/_superseded. You can bring it back.`)) return;
+        await post(`meetings/${M.id}/asset`, { assetId, op });
+        toast({ accept: 'The new version is current', reject: 'The new version was turned down', retire: 'Retired', restore: 'Brought back' }[op]);
+      }
+      else if (d.moveon) { b.disabled = true; await api(`meetings/${M.id}`, { method: 'PATCH', body: { nextItem: true } }); }
+      else if (d.movestay) { b.disabled = true; await api(`meetings/${M.id}`, { method: 'PATCH', body: { stayItem: true } }); }
       else if (d.export) await exportFiles();
       else if (b.id === 'useCopy') { if (confirm('Work in a copy on this PC?\n\nSeats read and change a copy of the project folder on this PC\'s own disk. Conclave Studio copies files both ways around every turn, so their work still lands in the project folder. Use this when seats cannot open or save files in a cloud drive.')) { b.disabled = true; await post(`meetings/${M.id}/work-copy`); } }
       else if (b.id === 'addMat') { const files = await pickPath({ mode: 'files', title: 'Share files with the room', start: M.workspace || '' }); for (const p of files || []) await api(`meetings/${M.id}`, { method: 'PATCH', body: { addDoc: { path: p } } }); }

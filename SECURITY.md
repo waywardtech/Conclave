@@ -41,6 +41,8 @@ Apart from its settings and save folder, Conclave Studio writes in three places,
 
 - **The project folder:** a `Meetings` folder with the meeting's record and deliveries; materials you add; a small
   check file before a meeting, removed straight away; git checkpoints; and, when seats work in a copy, the files they changed there.
+  When a delivery that a seat saved itself is replaced, turned down or retired, that file is moved, put back or removed.
+  Its text stays in `assets/_superseded` or in the meeting, and a file you have changed since is left alone.
 - **The deliveries folder,** if you choose one for all meetings.
 - **The working copy,** in `%LOCALAPPDATA%\Conclave\work`. A file that a seat replaces or removes in the project
   folder is kept there first.

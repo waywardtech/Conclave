@@ -128,6 +128,25 @@ shortens replies.
 
 ---
 
+## An app "may be close to its limit"
+
+**Cause.** The app has answered about 80% as many calls in the last five hours as it had when it last met a limit on this
+PC. This is an estimate: the app's use outside Conclave Studio is not counted.
+
+**Fix.** Give it the most important work first, or move its seats to another app with **Move seats**.
+
+---
+
+## A new version of a delivery is waiting
+
+**Cause.** You asked for an edit, and the seat changed something that is not in its list of changes. The last version
+stays current.
+
+**Fix.** Press **See changes**. **Accept** makes the new version current, and **Turn down** drops it. Whether a change was
+listed is judged from the seat's words, so a change described differently can be held too.
+
+---
+
 ## An app "was not found"
 
 **Cause.** It is not installed, or it is installed somewhere Conclave Studio does not search. On Windows
@@ -166,7 +185,8 @@ that are in.
 In `Meetings\<date> <title>` inside the project folder, or in the folder chosen under **Deliveries and
 meeting records** on the home screen. A meeting without a project folder uses `exports` in the save folder.
 Pieces a seat built itself stay where the seat put them. **Export files** writes everything again at any
-time. If you have edited a file there, your version is kept with "(edited)" in its name.
+time. If you have edited a delivery in the meeting's folder, your version is kept in `assets/_superseded` with "(edited)" in its name.
+`manifest.md` lists the current version of each delivery and where it is.
 
 ---
 

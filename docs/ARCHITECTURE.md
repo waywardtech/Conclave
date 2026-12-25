@@ -40,6 +40,7 @@ flowchart LR
 | `bridge/store.mjs` | Configuration, one JSON file per meeting (written atomically, retried while Google Drive holds a lock), Markdown minutes |
 | `bridge/minutes.mjs` | Minutes in a layout that `lib/minutes.js` can read back |
 | `bridge/bundle.mjs` | A meeting's own folder: each delivery as a Markdown file, the decisions, actions and pickup notes, and the .zip |
+| `bridge/usage.mjs` | Counts calls to each app, read back from the diagnostics log, to warn before a limit |
 | `bridge/worksync.mjs` | The working copy: keeps a copy on this PC in step with a project folder that an app's sandbox cannot use |
 | `bridge/public/` | The room and the lobby: plain HTML, CSS and JavaScript modules, no build step |
 | `lib/` | Shared meeting logic: the briefing and prompts (`protocol.js`), formats (`styles.js`, `styles-more.js`), personas, minutes parsing, Markdown rendering, voices |
@@ -124,6 +125,11 @@ vote, is recorded as absent.
 
 **Rulings** (`m.rulings`) are the chair's answers to `[[ASK]]`, plus any the chair records. Those in force go into every
 prompt. A question close to one already answered is met with that ruling instead of going to the chair.
+
+**Deliveries** (`m.assets`) are keyed by title across all seats. `lib/compare.js` compares each new version with the last
+one, line by line and then word by word, and checks each change against the seat's own list. After an edit, a version with
+an unlisted change is kept in `a.pending` until the chair decides. Signatures (`m.signs`) and votes (`v.covers`) hold the
+version numbers the seats had when their turn began.
 
 **Assigned work** is tracked in `m.tasks` until it is delivered or dropped. The adjourn call answers 409 while any is
 missing, unless the chair chose to adjourn anyway.

@@ -3,14 +3,16 @@
 // briefing, the meeting so far and what is asked now, and returns one answer or one clear error.
 import path from 'node:path';
 import fs from 'node:fs';
-import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, buildHandoffPrompt, SUMMARY_THRESHOLD, cannotWork, listCap, splitDeliveries, assetPath } from '../lib/protocol.js';
+import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, buildHandoffPrompt, SUMMARY_THRESHOLD, cannotWork, listCap, pieceOnly, splitDeliveries, assetPath } from '../lib/protocol.js';
 import { getStyle, STYLES } from '../lib/styles.js';
 import { getPersona } from '../lib/personas.js';
 import { ask, canBuild, PROVIDERS } from './providers.mjs';
 import { resolveBin, runCli } from './spawn.mjs';
 import { minutesMarkdown } from './minutes.mjs';
 import { syncFolders, SKIP_DIRS } from './worksync.mjs';
-import { assetFiles, bundleFiles, meetingFolder, safeName, undelivered, writeFiles } from './bundle.mjs';
+import { assetFiles, assetText, bundleFiles, clearFiles, digest, livePath, manifestMarkdown, meetingFolder, oldPath, REPORT_WORDS, safeName, undelivered, writeFiles } from './bundle.mjs';
+import { compareVersions } from '../lib/compare.js';
+import { Usage } from './usage.mjs';
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|json|html?|xml|ya?ml|js|mjs|ts|tsx|jsx|py|cs|cpp|c|h|java|go|rs|gd|lua|ini|toml|log|rtf|tex|fountain)$/i;
 const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
@@ -28,6 +30,7 @@ const MAX_AUTO_ROUNDS = 20;
 const AT_ONCE = 4; // AI apps started together when every seat is asked: each can need most of a gigabyte of memory
 const NOTE_WORDS = 40; // a facilitator's message shorter than this, with an asset tag, is a note about the log
 const DELIVERY_WORDS = 30; // a shorter message that logs an asset is naming a piece of work, not delivering it
+const MOVE_GAP = 2 * 60000; // two different people moving the agenda within this time is usually one move made twice
 const ASSIGN_MINUTES = 10; // the least time assigned work gets, when the chair does not set one
 // a reply that says it could not do the work is an answer, not the delivery
 const BLOCKED_RE = /\b(?:I(?:['’]m| am) (?:blocked|unable|not able)|I (?:cannot|can['’]?t|can not|could not|couldn['’]?t) (?:deliver|complete|open|read|access|finish|produce))\b/i;
@@ -164,8 +167,8 @@ const blocked = (text) => BLOCKED_RE.test(String(text).slice(0, 300));
 const inLog = (m, msg) => m.assets.some((a) => (a.versions || []).some((v) => v.msgId === msg.id));
 
 /**
- * Log one asset. The log always points to the message that carries the delivered text; the same title from
- * the same seat is one asset with versions. Returns the asset when something new was logged, else null.
+ * Log one asset. The log always points to the message that carries the delivered text. A title is one asset with
+ * versions, whoever delivers it, so there is one current copy. Returns the asset when something new was logged, else null.
  */
 export function logAsset(m, seat, title, msg) {
   title = String(title).replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -173,11 +176,14 @@ export function logAsset(m, seat, title, msg) {
   const part = splitDeliveries(msg.raw || '', DELIVERY_WORDS)?.get(title) || null;
   // the facilitator naming a piece another seat has delivered is keeping the log, not delivering it again
   if (seat.facilitator && !part && !msg.assigned && !msg.changed?.length) {
-    const theirs = m.assets.find((a) => a.from !== seat.id && (titleKey(a.title) || a.title) === key);
+    const theirs = m.assets.find((a) => !a.retired && a.from !== seat.id && (titleKey(a.title) || a.title) === key);
     if (theirs && countWords(msg.text) < Math.max(DELIVERY_WORDS, (theirs.words || 0) / 3)) return null;
   }
-  const find = (from) => m.assets.find((a) => a.from === from && (titleKey(a.title) || a.title) === key);
-  let src = msg, a = find(seat.id);
+  // meetings from before 2.3.3 can hold the title twice: the seat's own comes first, then the newest
+  const same = m.assets.filter((a) => !a.retired && (titleKey(a.title) || a.title) === key);
+  let src = msg, a = same.find((x) => x.from === seat.id) || same.sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
+  // another seat's piece is only replaced by a whole one, never by a check or a comment that carries its title
+  if (a && a.from !== seat.id && !msg.changed?.length && countWords(part || msg.text) < (a.words || 0) / 3) return null;
   // named again in a message far too short to be a new version of it: it is in the log already
   if (a && !msg.assigned && !msg.changed?.length && countWords(msg.text) < (a.words || 0) / 3) return null;
   if (!a && !part) {
@@ -185,12 +191,13 @@ export function logAsset(m, seat, title, msg) {
     if (src !== msg) {
       // a note about a piece that is in the log already, perhaps under a fuller name
       if (inLog(m, src)) return null;
-      a = find(src.from);
     } else if (seat.facilitator && !msg.assigned && !msg.changed?.length && countWords(msg.text) < NOTE_WORDS) return null; // a status line, with no delivery behind it
   }
-  const v = { msgId: src.id, words: countWords(part || src.text), ts: src.ts, ...(part ? { text: part } : {}) };
+  const own = part || (src === msg && !msg.changed?.length ? pieceOnly(msg.raw || '', DELIVERY_WORDS) : null); // what the seat says to the room stays in the chat
+  const v = { msgId: src.id, from: src.from, words: countWords(own || src.text), ts: src.ts, ...(own ? { text: own } : {}) };
   if (a) {
-    if (a.versions.some((x) => x.msgId === v.msgId)) return null;
+    if (a.versions.some((x) => x.msgId === v.msgId) || a.pending?.msgId === v.msgId) return null;
+    for (const x of a.versions) x.from ??= a.from;
     a.versions.push(v);
   } else {
     // a title that brings its own number is not given another, unless that name is taken
@@ -229,6 +236,7 @@ export function ensureMeeting(m) {
   }
   if (!Array.isArray(m.asks)) m.asks = [];
   if (!Array.isArray(m.tasks)) m.tasks = [];
+  if (!Array.isArray(m.signs)) m.signs = [];
   if (!Array.isArray(m.transcript)) m.transcript = [];
   if (!Array.isArray(m.rulings)) rulingsFromAsks(m);
   if (!m.fileNotes || typeof m.fileNotes !== 'object') m.fileNotes = {};
@@ -373,8 +381,9 @@ function context(m, seat) {
     for (const r of ruled.slice(-40)) L.push(`  ruling ${r.n}. ${r.asks[0] ? `Asked: ${short(r.asks[0].text, 200)} → ` : ''}${short(r.text, 2000)}`);
     L.push('');
   }
-  const saved = m.assets.map((a) => ({ a, p: assetPath(m, a) })).filter(({ p }) => p);
-  if (saved.length) L.push(`Deliveries saved in the project folder (current versions${saved.length > 40 ? ', latest 40' : ''}). Messages below are trimmed, so open the file and read all of it before you check, quote or approve a piece:`, ...saved.slice(-40).map(({ a, p }) => `  - “${short(a.title, 120)}” by ${m.seats.find((s) => s.id === a.from)?.name || 'a seat'}: ${p}`), '');
+  if (m.moveAsk) L.push(`The chair has been asked whether to move the agenda on. Don't write [[NEXT]] until they answer.`, '');
+  const saved = m.assets.filter((a) => !a.retired).map((a) => ({ a, p: assetPath(m, a) })).filter(({ p }) => p);
+  if (saved.length) L.push(`Deliveries saved in the project folder (current versions${saved.length > 40 ? ', latest 40' : ''}). Messages below are trimmed, so open the file and read all of it before you check, quote or approve a piece:`, ...saved.slice(-40).map(({ a, p }) => `  - “${short(a.title, 120)}” by ${m.seats.find((s) => s.id === a.from)?.name || 'a seat'}, version ${a.versions?.length || 1}${a.pending ? ' (a newer one is waiting for the chair)' : ''}: ${p}`), '');
   if (seat.facilitator) L.push(...stewardLines(m));
   const mine = m.actions.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => !a.done && a.owner === seat.id);
   if (mine.length && !seat.facilitator) L.push('Your open actions:', ...mine.map(({ a, n }) => `  action ${n}. ${a.text}`), '');
@@ -399,14 +408,19 @@ export function turnPrompt(m, seat, reason, ctx = {}) {
   const L = [context(m, seat), '', '## Your turn now', `➤ ${lead}`];
   if (ctx.extra) L.push(ctx.extra);
   if (ctx.slow) L.push('Your last attempt ran out of time. Work in parts: finish the most important part completely in this reply, then say exactly what is left and which part comes next.');
-  if (reason === 'assign' && !(seat.build && canBuild(seat.provider) && m.workspace)) L.push('Put [[ASSET: title]] on a line of its own directly above the piece. If you deliver several pieces, give each its own tag directly above it. If you cannot do the work, say what is missing instead.');
+  const builds = seat.build && canBuild(seat.provider) && m.workspace;
+  const editing = reason === 'assign' && !ctx.chat && ctx.edit && m.assets.find((a) => a.id === ctx.edit && !a.retired);
+  if (reason === 'assign' && ctx.chat) L.push("Reply in the chat only. Don't make a file and don't use [[ASSET]]: nothing in this reply is saved as a delivery. If you confirm or refuse a saved file, sign it with [[SIGN: title | CONFIRMED]] or [[SIGN: title | NOT CONFIRMED]].");
+  else if (editing) L.push(`This is an edit of “${editing.title}”${assetPath(m, editing) ? `, saved at ${assetPath(m, editing)}` : ''}. Change only what the work above asks for, and leave every other word as it is. ${builds && assetPath(m, editing) ? `Edit that file where it is, then report here with [[ASSET: ${editing.title}]].` : `Redeliver the whole piece with [[ASSET: ${editing.title}]] on the line above it. Say anything else you have to say above that line, where it stays out of the file.`} Do not write a second file. End your reply with a heading “## Changes” and list every line you touched, quoting the old words and the new. A change you do not list is held back for the chair.`);
+  else if (reason === 'assign' && m.assets.some((a) => !a.retired)) L.push('If you are changing a piece that is saved already, keep its exact title and do not write a second file. Change only what was asked, and end your reply with a heading “## Changes” that lists every line you touched.');
+  if (reason === 'assign' && !ctx.chat && !editing && !builds) L.push('Put [[ASSET: title]] on a line of its own directly above the piece. Remarks to the room go above that line, where they stay out of the file. If you deliver several pieces, give each its own tag directly above it. If you cannot do the work, say what is missing instead.');
   if (reason !== 'rollcall') {
     if (seat.facilitator) L.push('Facilitator: end your reply with [[BOARD: …]] to update the whiteboard.');
     if (seat.repeats >= 1) L.push('Note: your last reply repeated your previous one word for word. Say something new, or reply [[PASS]].');
     if (ctx.deliver) L.push(seat.build && canBuild(seat.provider) && m.workspace
       ? 'The chair asked for written work. Write it as files in the project folder, then report briefly here: what you made and where.'
       : 'The chair asked for written work. You cannot write files from this seat, so deliver your part in full in this reply (headings and lists are fine), ready to use, and log it with [[ASSET: title]].');
-    const cap = reason === 'assign' || ctx.deliver ? 'as long as the work needs' : `~${wordBudget(m, seat)} words`;
+    const cap = (reason === 'assign' && !ctx.chat) || ctx.deliver ? 'as long as the work needs' : `~${wordBudget(m, seat)} words`;
     L.push(`Reply as ${seat.name} (${seat.role || 'Participant'}) only, ≤ ${cap}. Build on the newest point; add one new idea, don't restate. Use [[PASS]] if you have nothing to add.`);
   }
   L.push('Write only your reply: no heading, no speaker label.');
@@ -451,7 +465,7 @@ export function publicMeeting(m, extra = {}) {
   return {
     ...shown,
     docs: (m.docs || []).map(({ content, ...d }) => ({ ...d, chars: content ? content.length : 0 })),
-    assets: m.assets.map((a) => (a.versions?.some((v) => v.text) ? { ...a, versions: a.versions.map(({ text, ...v }) => v) } : a)),
+    assets: m.assets.map((a) => (a.pending || a.versions?.some((v) => v.text) ? { ...a, versions: (a.versions || []).map(({ text, ...v }) => v), ...(a.pending ? { pending: (({ text, ...v }) => v)(a.pending) } : {}) } : a)),
     transcript: m.transcript.map(({ raw, tags, ...x }) => x),
     seats: m.seats.map(({ lastNorm, ...s }) => s),
     ...extra,
@@ -461,7 +475,8 @@ export function publicMeeting(m, extra = {}) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, config, onChange, askFn, onCall }) {
+  constructor({ store, config, onChange, askFn, onCall, usage }) {
+    this.usage = usage || new Usage();
     this.store = store;
     this.config = config;
     this.onChange = onChange || (() => {});
@@ -524,7 +539,7 @@ export class Engine {
     const now = agendaNow(m);
     return publicMeeting(m, {
       busy: this.busy.get(m.id) || 0, saveError: this.store.lastError || null,
-      appsOut: this.appsOut(m), undelivered: undelivered(m).map((t) => t.id),
+      appsOut: this.appsOut(m), appUse: this.appUse(m), undelivered: undelivered(m).map((t) => t.id),
       facilIssue: facilitatorIssue(m), listCap: listCap(m),
       itemNow: now ? { id: now.cur.id, n: now.n, msgs: now.msgs, limit: now.limit } : null,
     });
@@ -606,6 +621,25 @@ export class Engine {
     return [...out].map(([provider, reason]) => ({ provider, app: appName(provider), reason, seats: m.seats.filter((s) => !s.removed && s.provider === provider).map((s) => s.name) }));
   }
 
+  /** Calls to each of this meeting's apps in the last five hours, and whether that is near where it last stopped. */
+  appUse(m) {
+    return [...new Set(this.active(m).map((s) => s.provider))].filter((p) => p !== 'demo')
+      .map((provider) => ({ provider, app: appName(provider), ...this.usage.of(provider), seats: this.active(m).filter((s) => s.provider === provider).length }));
+  }
+
+  /** Before a batch of calls: say once when an app is near the point where it last hit its limit. */
+  checkUse(m, seats) {
+    for (const provider of new Set(seats.map((s) => s.provider))) {
+      const n = seats.filter((s) => s.provider === provider).length, u = this.usage.of(provider, n);
+      if (!u.near || m.seats.some((s) => s.provider === provider && s.outOf)) continue;
+      const key = `${provider}:${u.stop.at}`;
+      if (m.useWarned?.[key] > Date.now() - 5 * 3600000) continue;
+      m.useWarned = { ...m.useWarned, [key]: Date.now() };
+      const on = this.active(m).filter((s) => s.provider === provider).map((s) => s.name);
+      this.note(m, `⚠ ${appName(provider)} may be close to its usage limit. It has answered ${u.calls} calls in the last five hours, and it stopped after ${u.stop.calls} on ${new Date(u.stop.at).toLocaleDateString()}. Give it the most important work first, or move some of its seats to another app: ${on.join(', ')}. This is an estimate from Conclave Studio's own calls on this PC.`, { event: 'near-limit' });
+    }
+  }
+
   // ---- create / import
 
   create(spec) {
@@ -624,7 +658,7 @@ export class Engine {
         timeBoxMin: Number(spec.settings?.timeBoxMin ?? style.timeBoxMin ?? 0) || 0, voteThreshold: Number(spec.settings?.voteThreshold ?? style.voteRule?.threshold ?? 0) || 0,
         autoRounds: Math.max(1, Math.min(MAX_AUTO_ROUNDS, Number(spec.settings?.autoRounds ?? 1) || 1)),
         listCap: Math.max(0, Math.min(200, Number(spec.settings?.listCap) || 0)), geminiTrust: spec.settings?.geminiTrust !== false, testRun: !!spec.settings?.testRun },
-      transcript: [], board: '', pages: [], page: null, asks: [], rulings: [], tasks: [], fileNotes: {}, list: [], actions: [], motions: [], votes: [], assets: [], hands: [], statusLine: '', progress: null, checkpoints: 0,
+      transcript: [], board: '', pages: [], page: null, asks: [], rulings: [], tasks: [], signs: [], fileNotes: {}, list: [], actions: [], motions: [], votes: [], assets: [], hands: [], statusLine: '', progress: null, checkpoints: 0,
     };
     // one page per agenda item to start, with the first one on top
     if (m.agenda.length) { m.pages = [{ id: uid('p'), title: m.agenda[0].text, text: '', ts: Date.now(), by: null }]; m.page = m.pages[0].id; }
@@ -801,19 +835,78 @@ export class Engine {
     return parent ? meetingFolder(m, parent) : null;
   }
 
-  /** Write one delivery (and any version it replaces) as Markdown, as it arrives. */
+  /** The meeting's own folder as a path inside the project ("Meetings/2026-12-20 Story Room"), or null when it is elsewhere. */
+  ownRel(m, dir) {
+    const rel = m.workspace ? path.relative(m.workspace, dir) : '..';
+    return rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.split(path.sep).join('/');
+  }
+
+  /**
+   * A seat that made or changed a delivery's file in this turn has delivered it: that file is the version, and
+   * its text is kept with the meeting. Without this, the seat's file and Conclave Studio's copy are both live.
+   */
+  adoptFile(m, asset, msg) {
+    const v = asset.versions.at(-1);
+    if (v.msgId !== msg.id || !msg.changed?.length || !m.workspace) return;
+    const was = assetPath(m, asset), key = titleKey(asset.title);
+    const own = (p) => path.posix.basename(p).replace(/\.[^.]+$/, '').replace(/^\d\d_(?=\S)/, '');
+    const f = msg.changed.find((x) => x.st !== 'D' && x.path === was) || msg.changed.find((x) => x.st !== 'D' && (x.path === asset.title || path.posix.basename(x.path) === asset.title || titleKey(own(x.path)) === key));
+    if (!f) return;
+    v.file = f.path;
+    if (!TEXT_EXT.test(f.path)) return;
+    try {
+      const at = path.join(m.workspace, ...f.path.split('/'));
+      if (fs.statSync(at).size > 1024 * 1024) return;
+      v.text = fs.readFileSync(at, 'utf8');
+      asset.words = v.words = countWords(v.text);
+      const dir = this.filesDir(m), rel = dir && this.ownRel(m, dir);
+      if (rel && f.path.startsWith(`${rel}/`)) (m.written ||= {})[f.path.slice(rel.length + 1)] = digest(v.text);
+    } catch { /* it has gone again: the message is what is left */ }
+  }
+
+  /** The manifest as it stands: it also lists assigned work, so it is written again when that is settled. */
+  async saveManifest(m) {
+    if (!m.assets.length || m.deleted) return;
+    try { const dir = this.filesDir(m); if (dir) await this.writeOwn(m, dir, [{ path: 'manifest.md', text: manifestMarkdown(m) }], 'Conclave Studio: manifest'); } catch { /* the folder is out of reach: the next save tries again */ }
+  }
+
+  /** Change files of the project outside a turn, committed on their own so no seat is credited with them. */
+  tidy(m, label, fn) {
+    return this.gitTurn(m, async () => {
+      const paths = fn();
+      if (!paths.length || !this.hasGit(m)) return;
+      for (const p of paths) await this.git(m, 'add', '-A', '--', p);
+      await this.git(m, 'commit', '-q', '--no-verify', '-m', label.slice(0, 200), '--', ...paths);
+    });
+  }
+
+  /** Save one delivery as it arrives: one current copy, every older version in _superseded, and the manifest. */
   async saveAsset(m, asset) {
-    // a build turn's delivery is the file it made; there is no second copy to write
-    const src = m.transcript.find((x) => x.id === asset.msgId);
-    const made = src?.changed?.find((f) => f.st !== 'D' && (f.path === asset.title || path.posix.basename(f.path) === asset.title));
-    if (src?.changed?.length) { asset.file = made?.path || src.changed.find((f) => f.st !== 'D')?.path || null; return; }
+    const v = asset.versions.at(-1), src = m.transcript.find((x) => x.id === asset.msgId);
     try {
       const dir = this.filesDir(m);
       if (!dir) return;
-      const files = assetFiles(m, asset);
-      if (!files.length) return;
-      await this.writeOwn(m, dir, files, `Conclave Studio: ${asset.title}`);
-      asset.file = path.join(dir, ...files.at(-1).path.split('/'));
+      const files = assetFiles(m, asset), live = livePath(m, asset), rel = this.ownRel(m, dir);
+      const mine = files.some((f) => f.path === live);
+      asset.file = asset.retired ? null : v.file || (mine ? path.join(dir, ...live.split('/')) : src?.changed?.find((f) => f.st !== 'D')?.path || null);
+      const said = await this.writeOwn(m, dir, [...files, { path: 'manifest.md', text: manifestMarkdown(m) }], `Conclave Studio: ${asset.title}`);
+      const kept = said.find((p) => / \(edited(?: \d+)?\)\.md$/.test(p) && p.startsWith('assets/'));
+      if (kept) this.note(m, `“${asset.title}” had been changed in the folder since it was saved. That copy is kept as ${kept}.`, { event: 'kept' });
+      // whatever was the current copy before is not left lying beside the new one
+      const seatLive = v.file && !asset.retired ? v.file : null;
+      if (!mine && !(rel && seatLive === `${rel}/${live}`)) {
+        const gone = clearFiles(m, dir, [live]);
+        if (gone.length && rel) await this.tidy(m, `Conclave Studio: ${asset.title}`, () => gone.map((p) => `${rel}/${p}`));
+      }
+      const stale = m.workspace ? asset.versions.filter((x) => x.file && !x.moved && x.file !== seatLive && !(rel && x.file === `${rel}/${live}`)) : [];
+      if (stale.length) await this.tidy(m, `Conclave Studio: replaced ${asset.title}`, () => stale.map((x) => {
+        const at = path.join(m.workspace, ...x.file.split('/'));
+        let now = null;
+        try { now = fs.readFileSync(at, 'utf8'); } catch { x.moved = true; return null; }
+        if (x.text === undefined || now !== x.text) { x.moved = true; this.note(m, `${x.file} is an older copy of “${asset.title}”, but it has changed since it was delivered, so it was left where it is. Remove it yourself if you no longer need it.`, { event: 'kept' }); return null; }
+        fs.rmSync(at); x.moved = true;
+        return x.file;
+      }).filter(Boolean));
       this.changed(m);
     } catch (e) { this.note(m, `“${asset.title}” could not be saved as a file (${e.code || e.message}). Its full text is in the message; use Export files to try again.`, { event: 'nofile' }); }
   }
@@ -828,9 +921,107 @@ export class Engine {
       if (dir) await this.writeOwn(m, dir, files, 'Conclave Studio: meeting files');
     } catch (e) { throw Object.assign(new Error(`Could not write the files${e.path ? ` (${e.path})` : ''}: ${e.code || e.message}. Check that the folder can be reached, then try again.`), { status: 500 }); }
     if (!dir) throw Object.assign(new Error('There is no folder to export to. Choose a save folder on the home screen.'), { status: 409 });
-    for (const a of m.assets) { const own = assetFiles(m, a).at(-1); if (own && !a.file) a.file = path.join(dir, ...own.path.split('/')); }
+    for (const a of m.assets) { const own = assetFiles(m, a).find((f) => f.path === livePath(m, a)); if (own && !a.file) a.file = path.join(dir, ...own.path.split('/')); }
     this.changed(m);
     return { dir, files: files.length, deliveries: files.filter((f) => /^assets\/(?!_superseded)/.test(f.path)).length };
+  }
+
+  /**
+   * A new version is compared with the one before it. When the chair asked for an edit, a version that changes
+   * something the seat did not list waits: the last version stays the current one until the chair decides.
+   */
+  async compare(m, a, msg, edit) {
+    const n = a.versions.length, v = a.versions[n - 1];
+    const before = assetText(m, a, n - 1), after = assetText(m, a, n);
+    if (n < 2 || !before || !after) return true;
+    const c = compareVersions(before, after, v.file ? msg.text : '');
+    v.diff = { changes: c.changes.length, unlisted: c.unlisted, list: c.hasList };
+    const hold = edit && c.unlisted > 0, name = this.nameOf(m, v.from);
+    const say = `${c.changes.length} change${c.changes.length === 1 ? '' : 's'} from version ${n - 1}${!c.changes.length ? '' : !c.hasList ? ', with no list of them from the seat' : c.unlisted ? `, ${c.unlisted} of them not in the seat's own list` : ', all in the seat\'s own list'}`;
+    if (hold) {
+      await this.holdVersion(m, a);
+      this.note(m, `“${a.title}” from ${name} is waiting for ${m.chair.name}: ${say}. Version ${n - 1} is still the current one.`, { event: 'held' });
+      return false;
+    }
+    const late = m.signs.filter((s) => s.assetId === a.id && s.version === n - 1).map((s) => this.nameOf(m, s.seatId));
+    if (c.changes.length) this.note(m, `“${a.title}” is now version ${n}, from ${name}: ${say}.${late.length ? ` Signed for an earlier version, so out of date: ${late.join(', ')}.` : ''}`, { event: 'compared' });
+    return true;
+  }
+
+  /** Put a new version to one side. A file the seat has already changed goes back to the current version's text. */
+  async holdVersion(m, a) {
+    const n = a.versions.length - 1, was = assetText(m, a, n), prevFile = a.versions[n - 1].file || null;
+    const v = a.versions.pop(), prev = a.versions.at(-1);
+    Object.assign(a, { msgId: prev.msgId, words: prev.words, ts: prev.ts });
+    a.pending = v;
+    if (!v.file || v.text === undefined) return;
+    const dir = this.filesDir(m), rel = dir && this.ownRel(m, dir), at = path.join(m.workspace, ...v.file.split('/'));
+    const live = rel ? `${rel}/${livePath(m, a)}` : null;
+    const text = v.file === prevFile ? was : v.file === live ? assetFiles(m, a).find((f) => f.path === livePath(m, a))?.text : null;
+    await this.tidy(m, `Conclave Studio: ${a.title} is waiting for the chair`, () => {
+      try { if (text) fs.writeFileSync(at, text); else fs.rmSync(at); } catch { return []; }
+      return [v.file];
+    });
+    if (v.file === live && text) m.written[livePath(m, a)] = digest(text);
+    if (v.file !== prevFile) delete v.file; // saved by Conclave Studio in the usual place if the chair accepts it
+  }
+
+  /** The chair's decisions about a delivery: accept or turn down a waiting version, retire it, or bring it back. */
+  async assetControl(id, { assetId, op } = {}) {
+    const m = this.need(id), a = m.assets.find((x) => x.id === assetId), chair = m.chair.name;
+    if (!a) throw Object.assign(new Error('That delivery is not in this meeting'), { status: 404 });
+    const none = (text) => Object.assign(new Error(text), { status: 409 });
+    if (op === 'accept') {
+      const v = a.pending;
+      if (!v) throw none('Nothing is waiting for that delivery');
+      a.pending = null;
+      for (const x of a.versions) x.from ??= a.from;
+      a.versions.push(v);
+      Object.assign(a, { msgId: v.msgId, words: v.words, ts: v.ts });
+      if (v.file && v.text !== undefined) await this.tidy(m, `Conclave Studio: ${a.title}, accepted by the chair`, () => { const at = path.join(m.workspace, ...v.file.split('/')); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, v.text); return [v.file]; });
+      this.note(m, `${chair} accepted “${a.title}” version ${a.versions.length}. It is the current version now.`, { event: 'accepted' });
+    } else if (op === 'reject') {
+      if (!a.pending) throw none('Nothing is waiting for that delivery');
+      const who = this.nameOf(m, a.pending.from);
+      a.pending = null;
+      this.note(m, `${chair} turned down the new version of “${a.title}” from ${who}. Version ${a.versions.length} is still the current one: work from that.`, { event: 'turned-down' });
+    } else if (op === 'retire') {
+      if (a.retired) return m;
+      a.retired = Date.now(); a.pending = null;
+      this.note(m, `${chair} retired “${a.title}” from ${this.nameOf(m, a.from)}. Don't use it. Its text is kept in assets/_superseded.`, { event: 'retired' });
+    } else if (op === 'restore') {
+      if (!a.retired) return m;
+      if (m.assets.some((x) => x !== a && !x.retired && titleKey(x.title) === titleKey(a.title))) throw none('Another current delivery has this title. Retire that one first.');
+      delete a.retired;
+      const v = a.versions.at(-1), dir = this.filesDir(m);
+      if (v.file && v.text !== undefined) { delete v.file; delete v.moved; } // its own file was cleared away: it is saved in the usual place now
+      if (dir) clearFiles(m, dir, [oldPath(m, a, a.versions.length)]);
+      this.note(m, `${chair} brought back “${a.title}”.`, { event: 'restored' });
+    } else throw Object.assign(new Error('Unknown action for a delivery'), { status: 400 });
+    await this.saveAsset(m, a);
+    this.changed(m);
+    return m;
+  }
+
+  /** What changed between a version of a delivery (or the one that is waiting) and the version before it. */
+  changesOf(m, a, version = 0) {
+    const pending = !version && !!a.pending, n = version || a.versions.length;
+    const v = pending ? a.pending : a.versions[n - 1], base = pending ? a.versions.length : n - 1;
+    const msg = v && m.transcript.find((x) => x.id === v.msgId);
+    const before = base > 0 ? assetText(m, a, base) : null, after = v?.text || msg?.text || null;
+    if (!before || !after) return null;
+    return { title: a.title, from: base, to: base + 1, pending, by: this.nameOf(m, v.from || a.from), ...compareVersions(before, after, v.file ? msg?.text || '' : '') };
+  }
+
+  /** The project's files and their times, to tell what a build turn changed where there is no git to ask. */
+  snapshot(m) { return new Map(projectFiles(m, 5000).map((f) => [f.path, `${f.size}:${f.mtime}`])); }
+  filesSince(m, was) {
+    const now = this.snapshot(m), dir = this.filesDir(m), rel = dir && this.ownRel(m, dir), out = [];
+    // files Conclave Studio wrote meanwhile are not the seat's
+    const own = (p) => { if (!rel || !p.startsWith(`${rel}/`)) return false; try { return m.written?.[p.slice(rel.length + 1)] === digest(fs.readFileSync(path.join(m.workspace, ...p.split('/')))); } catch { return false; } };
+    for (const [p, sig] of now) if (was.get(p) !== sig && !own(p)) out.push({ st: was.has(p) ? 'M' : 'A', path: p });
+    for (const p of was.keys()) if (!now.has(p) && !(rel && p.startsWith(`${rel}/`))) out.push({ st: 'D', path: p });
+    return out;
   }
 
   nameOf(m, id) { return id === 'chair' ? m.chair.name : m.seats.find((s) => s.id === id)?.name || 'Unknown'; }
@@ -867,7 +1058,9 @@ export class Engine {
       ...(Array.isArray(data.rulings) ? { rulings: data.rulings.map((r) => ({ ...r, asks: (r.asks || []).map((a) => ({ ...a, from: from(a.from) || 'chair' })) })) } : {}),
       tasks: (data.tasks || []).map((t) => ({ ...t, seatId: from(t.seatId) })).filter((t) => t.seatId),
       transcript, board: data.board || '', list: items, actions, motions: data.motions || [], votes: (data.votes || []).filter((v) => v.result).map((v) => ({ ...v, ballots: [] })),
-      assets: (data.assets || []).map(({ file, ...a }) => ({ ...a, from: from(a.from) || 'chair', ...(a.loggedBy ? { loggedBy: from(a.loggedBy) } : {}) })), hands: [], importedFrom: data.id || null,
+      assets: (data.assets || []).map(({ file, ...a }) => ({ ...a, from: from(a.from) || 'chair', ...(a.loggedBy ? { loggedBy: from(a.loggedBy) } : {}),
+        ...(Array.isArray(a.versions) ? { versions: a.versions.map((v) => (v.from ? { ...v, from: from(v.from) || 'chair' } : v)) } : {}), ...(a.pending ? { pending: { ...a.pending, from: from(a.pending.from) || 'chair' } } : {}) })), hands: [],
+      signs: (data.signs || []).map((s) => ({ ...s, seatId: from(s.seatId) })).filter((s) => s.seatId), importedFrom: data.id || null,
       workspace: data.workspace || null, statusLine: data.statusLine || '', progress: data.progress ?? null, checkpoints: 0,
       pages: Array.isArray(data.pages) ? data.pages.map((p) => ({ ...p, by: from(p.by) })) : undefined, page: data.page || null, fileNotes: data.fileNotes || {},
     };
@@ -920,11 +1113,13 @@ export class Engine {
       // a second try after running out of time gets twice as long
       const timeoutMs = Math.min(build ? 7200 : 3600, Math.max(build ? cfg.buildTimeoutSec || 1200 : cfg.timeoutSec || 240, minutes * 60) * 2 ** slow) * 1000;
       const files = build ? 'write' : m.workspace ? 'read' : 'none';
+      let before = null;
       let r, text = '', moved = null, inCopy = false, again = false;
       try {
         if (m.copyWanted) await this.useWorkCopy(m, m.copyWanted);
         else await this.sync(m); // what changed in the project folder since the last turn
         inCopy = !!m.workCopy;
+        if (build && !inCopy && !this.hasGit(m)) before = this.snapshot(m);
         text = typeof prompt === 'function' ? prompt() : prompt;
         const run = () => (ac.signal.aborted ? { ok: false, kind: 'cancelled', error: 'Cancelled by the chair' } : this.ask({
           provider: seat.provider, model: seat.model, prompt: text, timeoutMs, signal: ac.signal, config: cfg, files, trust: m.settings.geminiTrust !== false,
@@ -937,7 +1132,8 @@ export class Engine {
         // A build turn is not repeated by itself: it may have changed files already.
         if (!r.ok && !build && ['crash', 'memory'].includes(r.reason) && !ac.signal.aborted) { again = true; await sleep(this.retryWait ?? 3000); r = await run(); }
         if (r.ok && inCopy) r.text = fromCopy(m, r.text);
-        if (build) moved = await this.sync(m, seat); // also after a failure: files made before it are still the seat's work
+        if (before) moved = { moved: this.filesSince(m, before) };
+        else if (build) moved = await this.sync(m, seat); // also after a failure: files made before it are still the seat's work
       } catch (e) { r = { ok: false, kind: 'failed', error: String(e.message || e) }; }
       if (this.live.get(k) === ac) this.live.delete(k);
       if (moved) r.moved = moved.moved;
@@ -948,7 +1144,9 @@ export class Engine {
       seat.status = r.ok || r.kind === 'cancelled' ? 'idle' : 'error'; seat.since = null; seat.working = null;
       seat.lastError = r.ok || r.kind === 'cancelled' ? null : r.error; seat.lastMs = r.ms;
       seat.outOf = !r.ok && ['credits', 'limit'].includes(r.reason) ? r.reason : r.kind === 'cancelled' ? seat.outOf || null : null;
-      if (r.ok) for (const s of m.seats) if (s.provider === seat.provider) s.outOf = null; // the app answers again
+      // a limit belongs to the app, so every seat on it shows it, and none looks ready until the app answers again
+      if (r.ok || seat.outOf) for (const s of m.seats) if (s.provider === seat.provider) s.outOf = r.ok ? null : seat.outOf;
+      if (r.kind !== 'cancelled') this.usage.add(seat.provider, { ok: r.ok, reason: r.reason });
       if (r.ok) { seat.fails = 0; if (seat.benched) { seat.benched = null; this.note(m, `${seat.name} answered again and is back in the rotation.`); } }
       else if (r.kind !== 'cancelled') {
         r.benchedNow = this.failed(m, seat, r);
@@ -1021,7 +1219,7 @@ export class Engine {
 
   async turn(m, seat, reason, ctx, budget = {}) {
     if (budget.ep === undefined) budget.ep = this.ep(m); // the budget is shared by one chair message's whole exchange
-    const t = { m, seat, done: this.takeTurn(m, seat, reason, ctx, budget).then((msg) => { if (ctx?.task) this.settle(m, seat, ctx.task, msg); return msg; }) };
+    const t = { m, seat, done: this.takeTurn(m, seat, reason, ctx, budget).then(async (msg) => { if (ctx?.task) { this.settle(m, seat, ctx.task, msg); await this.saveManifest(m); } return msg; }) };
     this.turning.add(t);
     try { return await t.done; } finally { this.turning.delete(t); }
   }
@@ -1031,7 +1229,7 @@ export class Engine {
     const t = m.tasks.find((x) => x.id === id);
     if (!t || t.status === 'dropped') return;
     const words = countWords(msg?.text || '');
-    const done = msg && msg.kind !== 'pass' && (msg.changed?.length || inLog(m, msg) || (words >= DELIVERY_WORDS && !blocked(msg.text)));
+    const done = msg && msg.kind !== 'pass' && (t.chat ? !blocked(msg.text) : msg.changed?.length || inLog(m, msg) || (words >= DELIVERY_WORDS && !blocked(msg.text)));
     Object.assign(t, done ? { status: 'delivered', msgId: msg.id, why: null }
       : { status: 'missing', msgId: msg?.id || null, why: !msg ? seat.lastError || 'the turn was stopped' : msg.kind === 'pass' ? 'it passed' : blocked(msg.text) ? 'it said it could not do it' : 'it answered without delivering' });
     this.changed(m);
@@ -1044,7 +1242,8 @@ export class Engine {
     const as = () => (ctx?.build ? { ...seat, build: true } : seat);
     const build = !!(as().build && canBuild(seat.provider) && m.workspace && reason !== 'rollcall');
     if (budget.deliver && reason !== 'rollcall') ctx = { ...ctx, deliver: true };
-    const r = await this.call(m, seat, () => turnPrompt(m, as(), reason, ctx || {}), { build, ep, slow: ctx?.slow || 0, minutes: ctx?.minutes || 0, purpose: reason === 'rollcall' ? 'rollcall' : 'turn' });
+    let read = {}; // the version of each delivery there was to read when the turn began: what a signature covers
+    const r = await this.call(m, seat, () => { read = Object.fromEntries(m.assets.map((a) => [a.id, a.versions?.length || 1])); return turnPrompt(m, as(), reason, ctx || {}); }, { build, ep, slow: ctx?.slow || 0, minutes: ctx?.minutes || 0, purpose: reason === 'rollcall' ? 'rollcall' : 'turn' });
     if (!r.ok) {
       if (r.stopped) return null;
       if (r.kind !== 'cancelled') this.post(m, { from: 'system', kind: 'error', seatId: seat.id, text: `${seat.name}: ${r.error}`, retry: { seatId: seat.id, reason, ctx, ...(r.kind === 'timeout' ? { timedOut: true } : {}) } });
@@ -1054,7 +1253,7 @@ export class Engine {
     }
     let cp = build ? await this.checkpoint(m, `${seat.name}: ${parseTags(r.text).clean.split('\n')[0].slice(0, 120) || 'turn'}`) : null;
     if (!cp && r.moved?.length) cp = { sha: null, files: r.moved }; // no git, but the working copy shows what changed
-    return this.reply(m, seat, r.text, budget, reason, cp, ctx);
+    return this.reply(m, seat, r.text, budget, reason, cp, { ...ctx, read });
   }
 
   async reply(m, seat, text, budget, reason, cp = null, ctx = {}) {
@@ -1062,6 +1261,10 @@ export class Engine {
     // a turn that was already running when the chair adjourned: it is kept, labelled, and moves nothing on
     const late = budget?.ep !== this.ep(m) && (m.adjourning || m.status === 'adjourned');
     if (late) tags = tags.filter((t) => !['NEXT', 'ASK', 'HAND', 'MOTION'].includes(t.type));
+    if (ctx?.chat) tags = tags.filter((t) => t.type !== 'ASSET'); // the chair asked for an answer, not a file
+    const editing = ctx?.edit && !ctx.chat ? m.assets.find((a) => a.id === ctx.edit && !a.retired) : null;
+    // an edit is a new version of that piece, whatever the seat calls it
+    if (editing && tags.filter((t) => t.type === 'ASSET').length === 1) tags = tags.map((t) => (t.type === 'ASSET' ? { ...t, value: editing.title } : t));
     // a reply that is only a work note still says something: show the note, not an empty message
     if (!isPass && !clean.trim()) clean = tags.find((t) => t.type === 'DID' && t.value)?.value || tags.find((t) => t.type === 'DOING' && t.value)?.value || clean;
     seat.turns = (seat.turns || 0) + 1;
@@ -1070,17 +1273,22 @@ export class Engine {
     let msg;
     if (isPass) msg = this.post(m, { from: seat.id, kind: 'pass', text: `${seat.name} passes.`, ...changed, ...(late ? { late } : {}) });
     else msg = this.post(m, { from: seat.id, text: clean, raw: text, tags, ms: seat.lastMs, ...changed, ...(reason === 'rollcall' ? { rollcall: true } : {}), ...(reason === 'assign' ? { assigned: true } : {}), ...(late ? { late } : {}) });
-    const logged = this.applyTags(m, seat, tags, msg);
+    const logged = this.applyTags(m, seat, tags, msg, ctx?.read);
+    // a turn that changed a delivery's own file has delivered a new version of it, tagged or not
+    for (const a of m.assets) if (!a.retired && a.file && !logged.includes(a) && msg.changed?.some((f) => f.st !== 'D' && f.path === assetPath(m, a)) && msg.kind !== 'pass') { if (logAsset(m, seat, a.title, msg) === a) logged.push(a); }
     // assigned work is a delivery whether or not the seat remembered the [[ASSET]] tag
-    if (reason === 'assign' && !isPass && !logged.length && !tags.some((t) => t.type === 'ASSET') && !changed.changed && countWords(clean) >= DELIVERY_WORDS && !blocked(clean)) {
+    if (reason === 'assign' && !ctx?.chat && !isPass && !logged.length && !tags.some((t) => t.type === 'ASSET') && !changed.changed && countWords(clean) >= DELIVERY_WORDS && !blocked(clean)) {
       // named by the task's own [[ASSET: title]], else by its heading. A task's first line is an instruction, not a title.
       const asked = [...new Set(parseTags(String(ctx?.extra || '')).tags.filter((t) => t.type === 'ASSET' && t.value).map((t) => t.value))];
       const heading = (clean.match(/^#{1,3} +(.+)$/m) || clean.match(/^\*\*(.{3,90}?)\*\*\s*$/m) || [])[1];
       const n = m.assets.filter((x) => x.from === seat.id && /^Work from /.test(x.title)).length + 1;
-      const a = logAsset(m, seat, ((asked.length === 1 && asked[0]) || heading || `Work from ${seat.name}${n > 1 ? ` ${n}` : ''}`).replace(/[*_`#]+/g, ''), msg);
+      const a = logAsset(m, seat, (editing?.title || (asked.length === 1 && asked[0]) || heading || `Work from ${seat.name}${n > 1 ? ` ${n}` : ''}`).replace(/[*_`#]+/g, ''), msg);
       if (a) logged.push(a);
     }
-    for (const a of logged) await this.saveAsset(m, a);
+    for (const a of logged) {
+      if (!isPass) this.adoptFile(m, a, msg);
+      if (await this.compare(m, a, msg, editing === a)) { a.pending = null; await this.saveAsset(m, a); }
+    }
     // a build turn that changed files but said nothing about it still shows what it just did
     if (cp?.files?.length && !tags.some((t) => t.type === 'DID')) this.setWork(seat, { did: `Changed ${cp.files.length} file${cp.files.length === 1 ? '' : 's'}: ${cp.files.slice(0, 3).map((f) => f.path).join(', ')}${cp.files.length > 3 ? '…' : ''}` });
 
@@ -1136,7 +1344,7 @@ export class Engine {
   }
 
   /** Apply a reply's inline tags to the meeting. Returns the assets it logged. */
-  applyTags(m, seat, tags, msg) {
+  applyTags(m, seat, tags, msg, read = {}) {
     let advanced = false, proposed = 0;
     const logged = [], cap = listCap(m);
     const refused = new Map(); // seat name → why it cannot take the action given to it
@@ -1171,9 +1379,11 @@ export class Engine {
       else if (t.type === 'NEXT' && !advanced) {
         // one agenda step per reply, however many times the tag appears; a fresh flipchart page
         // for the next subject, unless this reply already wrote or turned the page
-        advanced = this.advance(m, seat.id, !tags.some((x) => x.type === 'PAGE' || x.type === 'BOARD'));
+        advanced = true;
+        if (!this.askToMove(m, seat.id)) this.advance(m, seat.id, !tags.some((x) => x.type === 'PAGE' || x.type === 'BOARD'));
       }
       else if (t.type === 'ASSET' && t.value) { const a = logAsset(m, seat, t.value, msg); if (a && !logged.includes(a)) logged.push(a); }
+      else if (t.type === 'SIGN' && t.value) this.sign(m, seat, t.value, msg, read);
       else if (t.type === 'DID' && t.value) this.setWork(seat, { did: t.value });
       else if (t.type === 'DOING' && t.value) this.setWork(seat, { doing: t.value });
       else if (t.type === 'NEXTUP' && t.value) this.setWork(seat, { next: t.value });
@@ -1199,13 +1409,26 @@ export class Engine {
     return logged;
   }
 
+  /** [[SIGN: title | CONFIRMED]]: a signature on the version the seat had to read when its turn began. */
+  sign(m, seat, value, msg, read) {
+    const [what, ...rest] = value.split('|'), key = titleKey(what), verdict = rest.join('|').replace(/\s+/g, ' ').trim().slice(0, 80) || 'signed';
+    const live = m.assets.filter((a) => !a.retired);
+    const near = live.filter((a) => titleKey(a.title).startsWith(`${key} `));
+    const hits = /^(all|everything)$/.test(key) ? live : [live.find((a) => titleKey(a.title) === key) || (near.length === 1 ? near[0] : null)].filter(Boolean);
+    if (!hits.length) { this.note(m, `${seat.name} signed “${short(what.trim(), 120)}”, but no current delivery has that title, so the signature was not recorded.`, { event: 'unsigned' }); return; }
+    for (const a of hits) {
+      m.signs = m.signs.filter((s) => !(s.seatId === seat.id && s.assetId === a.id));
+      m.signs.push({ id: uid('g'), seatId: seat.id, assetId: a.id, version: read[a.id] || a.versions.length, verdict, ts: Date.now(), msgId: msg.id });
+    }
+  }
+
   /** A question that is already waiting, or that a ruling already answers, does not go to the chair again. */
   askedAlready(m, seat, text) {
     const waiting = m.asks.find((a) => a.open && sameAsk(a.text, text));
     if (waiting) { if (waiting.from !== seat.id) waiting.also = [...new Set([...(waiting.also || []), seat.id])]; return true; }
     const r = rulingsNow(m).findLast((x) => x.asks.some((a) => sameAsk(a.text, text)));
     if (!r) return false;
-    this.note(m, `${seat.name} asked something the chair has already ruled on. Ruling ${r.n}: ${short(r.text, 300)} If something has changed, ask again and say what changed.`, { event: 'ruled' });
+    this.note(m, `${seat.name} asked something the chair has already ruled on. Ruling ${r.n}: ${r.text}\n\nIf something has changed, ask again and say what changed.`, { event: 'ruled' });
     return true;
   }
 
@@ -1216,9 +1439,28 @@ export class Engine {
     const hit = text.replace(new RegExp(`^(?:@(?:all|everyone|${names})(?!\\w)[,:]?\\s*)+`, 'i'), '').match(MOVE_ON_RE);
     if (!hit) return;
     const to = hit[1] ? Number(hit[1]) - 1 : null, at = () => m.agenda.findIndex((a) => !a.done);
+    if (to !== null && (to >= m.agenda.length || at() < 0 || at() >= to)) return;
+    if (this.askToMove(m, 'chair')) return;
     if (to === null) { this.advance(m, 'chair'); return; }
-    if (to >= m.agenda.length) return;
     while (at() >= 0 && at() < to) this.advance(m, 'chair');
+  }
+
+  /**
+   * Ask the chair before the agenda moves when someone else moved it moments ago, or when work assigned during
+   * this item is still being done. True when it asked, so nothing has moved.
+   */
+  askToMove(m, by) {
+    const now = agendaNow(m);
+    if (!now) return false;
+    const open = m.tasks.filter((t) => t.status === 'open' && t.ts >= m.itemOn.ts && t.seatId !== by);
+    const just = m.moved && m.moved.by !== by && Date.now() - m.moved.ts < (this.moveGap ?? MOVE_GAP);
+    if (!just && !open.length) return false;
+    if (m.moveAsk) return true;
+    const nx = m.agenda[now.n];
+    const why = just ? `${this.nameOf(m, m.moved.by)} moved it to this item less than two minutes ago` : `work assigned during this item is still being done by ${[...new Set(open.map((t) => this.nameOf(m, t.seatId)))].join(', ')}`;
+    m.moveAsk = { by, text: `${this.nameOf(m, by)} asked to close “${now.cur.text}”${nx ? ` and start “${nx.text}”` : ''}, but ${why}.`, ts: Date.now() };
+    this.note(m, `The agenda has not moved. ${m.moveAsk.text} ${m.chair.name} can move it on or stay on this item.`, { event: 'move-ask' });
+    return true;
   }
 
   /** Close the current agenda item and move to the next, with a fresh flipchart page for it. */
@@ -1226,6 +1468,7 @@ export class Engine {
     const cur = m.agenda.find((a) => !a.done);
     if (!cur) return false;
     cur.done = true;
+    m.moveAsk = null; m.moved = { by, ts: Date.now() };
     const nx = m.agenda.find((a) => !a.done);
     // a page the facilitator already opened for the next item is used, not a second one beside it
     const ready = nx && m.pages.find((p) => sameItem(p.title, nx.text));
@@ -1286,6 +1529,7 @@ export class Engine {
       const ep = this.ep(m);
       this.note(m, `${m.chair.name} called the meeting to order.${m.deadline ? ` Time box: ${fmtDur(m.deadline - Date.now())}.` : ''} Roll call…`);
       if (m.copyWanted) await this.useWorkCopy(m, m.copyWanted); // before the seats start, so the note comes first
+      this.checkUse(m, seats);
       const line = this.line(m);
       const res = await Promise.all(seats.map((s) => line(s, () => this.turn(m, s, 'rollcall', {}, { left: 0, ep }))));
       if (ep !== this.ep(m)) return;
@@ -1423,6 +1667,7 @@ export class Engine {
     if (cont && mode !== 'open' && mode !== 'round') { seats = seats.filter((s) => s.facilitator); mode = 'round'; }
     const reason = (r) => (cont ? 'continue' : r);
     const ctx = (extra = {}) => (cont ? { ...extra, round: cont.round, of: cont.of } : extra);
+    this.checkUse(m, seats);
     if (mode === 'open') { const line = this.line(m); await Promise.all(seats.map((s) => line(s, () => this.turn(m, s, reason('open'), ctx(), budget)))); return; }
     if (mode === 'round') {
       const order = seats.map((s) => s.name).join(' → ');
@@ -1436,18 +1681,23 @@ export class Engine {
   }
 
   /** Give a seat the floor, or a piece of work. A busy seat starts on it when its current turn ends. */
-  async giveFloor(id, seatId, extra, { build = false, minutes = 0 } = {}) {
+  async giveFloor(id, seatId, extra, { build = false, minutes = 0, edit = null, chat = false, quiet = false } = {}) {
     const m = this.need(id);
     const seat = m.seats.find((s) => s.id === seatId);
     if (!seat) return;
     let ctx = {};
     if (extra) {
-      const task = { id: uid('w'), seatId: seat.id, text: String(extra).trim().slice(0, 2000), ts: Date.now(), status: 'open' };
+      edit = !chat && m.assets.some((a) => a.id === edit && !a.retired) ? edit : null;
+      build = build && !chat;
+      const how = { minutes: Math.max(1, Math.min(60, Number(minutes) || ASSIGN_MINUTES)), ...(build ? { build: true } : {}), ...(edit ? { edit } : {}), ...(chat ? { chat: true } : {}), ...(quiet ? { quiet: true } : {}) };
+      // the whole brief is kept: it goes with the seat if its app has to change
+      const task = { id: uid('w'), seatId: seat.id, text: String(extra).trim().slice(0, 20000), ts: Date.now(), status: 'open', ...how };
       m.tasks.push(task);
-      ctx = { extra, task: task.id, minutes: Math.max(1, Math.min(60, Number(minutes) || ASSIGN_MINUTES)), ...(build ? { build: true } : {}) };
+      ctx = { extra, task: task.id, ...how };
+      this.checkUse(m, [seat]);
       if (build) this.note(m, canBuild(seat.provider) && m.workspace ? `${seat.name} may create and change files in the project folder for this piece of work.` : `${seat.name} cannot change files: ${m.workspace ? `${appName(seat.provider)} seats can only read them` : 'this meeting has no project folder'}. It will deliver the work in the room.`, { event: 'files' });
     }
-    return this.track(m, () => this.turn(m, seat, extra ? 'assign' : 'floor', ctx, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
+    return this.track(m, () => this.turn(m, seat, extra ? 'assign' : 'floor', ctx, { left: quiet && extra ? 0 : Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
   }
 
   async retry(id, msgId) {
@@ -1462,7 +1712,7 @@ export class Engine {
     const task = m.tasks.find((t) => t.id === ctx?.task);
     if (task) Object.assign(task, { status: 'open', why: null });
     this.changed(m);
-    return this.track(m, () => this.turn(m, seat, msg.retry.reason, ctx, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
+    return this.track(m, () => this.turn(m, seat, msg.retry.reason, ctx, { left: ctx?.quiet ? 0 : Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
   }
 
   patchMeeting(id, patch) {
@@ -1488,7 +1738,8 @@ export class Engine {
     if (patch.ruling) this.patchRuling(m, patch.ruling);
     if (patch.dropTask) { const t = m.tasks.find((x) => x.id === patch.dropTask); if (t && t.status !== 'delivered') { t.status = 'dropped'; this.note(m, `${m.chair.name} dropped the work assigned to ${this.nameOf(m, t.seatId)}: “${short(t.text, 160)}”.`, { event: 'dropped' }); } }
     if (patch.nextItem) { this.advance(m, 'chair'); if (m.paused?.reason === 'drift') m.paused = null; }
-    if (patch.stayItem && agendaNow(m)) {
+    if (patch.stayItem && m.moveAsk) { m.moveAsk = null; if (m.moved) m.moved.ts = 0; this.note(m, `${m.chair.name} chose to stay on this agenda item.`); }
+    else if (patch.stayItem && agendaNow(m)) {
       Object.assign(m.itemOn, { at: m.transcript.length, ts: Date.now(), warned: false });
       if (m.paused?.reason === 'drift') m.paused = null;
       this.note(m, `${m.chair.name} chose to stay on this agenda item.`);
@@ -1528,7 +1779,7 @@ export class Engine {
     if (remove) { if (old) { m.rulings = m.rulings.filter((r) => r !== old); this.note(m, `${m.chair.name} removed ruling ${old.n}: it no longer applies.`, { event: 'ruling' }); } return; }
     if (!String(text || '').trim() || (id && !old)) return;
     const r = addRuling(m, { text, ...(old ? { replaces: old.id, asks: old.asks } : {}) });
-    this.note(m, `Ruling ${r.n} from ${m.chair.name}${old ? `, replacing ruling ${old.n}` : ''}: ${short(r.text, 500)}`, { event: 'ruling' });
+    this.note(m, `Ruling ${r.n} from ${m.chair.name}${old ? `, replacing ruling ${old.n}` : ''}: ${r.text}`, { event: 'ruling' });
   }
 
   /**
@@ -1608,6 +1859,8 @@ export class Engine {
       seat.model = model === undefined || provider !== from ? (model || '') : model;
       seat.handoff = { from, to: provider, text, source, ts: Date.now() };
       seat.fails = 0; seat.lastError = null; seat.lastNorm = ''; seat.benched = null; seat.outOf = null;
+      const there = m.seats.find((s) => s !== seat && !s.removed && s.provider === provider && s.outOf);
+      if (there) seat.outOf = there.outOf;
       if (seat.status === 'error') seat.status = 'idle';
       this.note(m, provider === from
         ? `${seat.name} now uses ${appName(provider)} with ${seat.model ? `the model ${seat.model}` : 'its default model'}.`
@@ -1625,8 +1878,9 @@ export class Engine {
     if (!free.length) throw Object.assign(new Error(busy.length ? `Every ${appName(from)} seat is in the middle of a turn. Wait or cancel them, then move them.` : `No seat is on ${appName(from)}`), { status: 409 });
     return this.track(m, async () => {
       for (const s of free) await this.switchApp(id, s.id, to, undefined, { record: true });
+      const owed = undelivered(m).filter((t) => free.some((s) => s.id === t.seatId)).length;
       const lost = !canBuild(to) ? free.filter((s) => s.build).map((s) => s.name) : [];
-      this.note(m, `Moved ${free.length} seat${free.length === 1 ? '' : 's'} from ${appName(from)} to ${appName(to)}.${busy.length ? ` Still in the middle of a turn, so not moved: ${busy.map((s) => s.name).join(', ')}.` : ''}${lost.length ? ` ${appName(to)} cannot change files, so ${lost.join(', ')} can now only read them.` : ''} Press Retry on a turn that failed to run it on the new app.`, { event: 'switch' });
+      this.note(m, `Moved ${free.length} seat${free.length === 1 ? '' : 's'} from ${appName(from)} to ${appName(to)}.${busy.length ? ` Still in the middle of a turn, so not moved: ${busy.map((s) => s.name).join(', ')}.` : ''}${lost.length ? ` ${appName(to)} cannot change files, so ${lost.join(', ')} can now only read them.` : ''}${owed ? ` ${owed} unfinished assignment${owed === 1 ? '' : 's'} moved with ${free.length === 1 ? 'it' : 'them'}, with the full brief.` : ''} Press Retry on a turn that failed to run it on the new app.`, { event: 'switch' });
       return free.length;
     });
   }
@@ -1636,6 +1890,7 @@ export class Engine {
     const L = [`You are ${seat.name}, ${seat.role}.`];
     if (seat.work?.did || seat.work?.doing || seat.work?.next) L.push(`Work line: just did: ${seat.work.did || '-'}; doing: ${seat.work.doing || '-'}; next: ${seat.work.next || '-'}.`);
     const mine = m.actions.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => !a.done && (a.owner === seat.id || a.by === seat.id));
+    for (const t of undelivered(m).filter((x) => x.seatId === seat.id)) L.push(`Work the chair assigned you that has not arrived yet, in full:\n${t.text}`);
     if (mine.length) L.push(`Open actions you own or raised: ${mine.map(({ a, n }) => `action ${n}: ${a.text}`).join('; ')}.`);
     const files = [...new Set(m.transcript.filter((x) => x.from === seat.id && x.changed?.length && !x.reverted).flatMap((x) => x.changed.map((f) => f.path)))];
     if (files.length) L.push(`Files you changed: ${files.slice(0, 20).join(', ')}.`);
@@ -1720,9 +1975,11 @@ export class Engine {
     const raw = Number(spec.threshold ?? m.settings.voteThreshold ?? 0) || 0;
     const threshold = raw > 0.6 && raw < 0.7 ? 2 / 3 : raw;
     const vote = { id: uid('v'), question: String(spec.question).trim(), options, method: spec.method || 'single', visibility: spec.visibility || 'open', threshold, round: m.votes.filter((v) => v.question === String(spec.question).trim()).length + 1, ballots: [], status: 'open', ts: Date.now(),
+      covers: m.assets.filter((a) => !a.retired).map((a) => ({ assetId: a.id, title: a.title, version: a.versions?.length || 1 })), // what was on the table when the vote opened
       roll: this.available(m).map((s) => ({ seatId: s.id, state: 'waiting' })) }; // where each seat's ballot stands, while the vote is open
     if (spec.motionId) { const mo = m.motions.find((x) => x.id === spec.motionId); if (mo) mo.status = 'put'; vote.motionId = spec.motionId; }
     m.votes.push(vote);
+    this.checkUse(m, this.available(m));
     return this.track(m, async () => {
       const ep = this.ep(m);
       this.note(m, `🗳 Ballot opened (${vote.visibility}, ${vote.method}): ${vote.question} — ${options.map((o, i) => `${i + 1}. ${o}`).join('  ')}`);
@@ -1880,6 +2137,7 @@ export class Engine {
         await Promise.all(seats.map(async (s) => {
           await Promise.allSettled([...this.turning].filter((t) => t.m === m && t.seat === s).map((t) => t.done));
           const r = await line(s, () => this.call(m, s, () => `${context(m, s)}\n\n${buildPickupPrompt(m, s)}`, { ep, purpose: 'pickup' }));
+          if (r.ok) for (const t of parseTags(r.text).tags) if (t.type === 'DONE' && !/\b(list|item)\b/i.test(t.value) && m.actions[parseInt((t.value.match(/\d+/) || [])[0], 10) - 1]?.owner === s.id) this.closeItem(m, s, t.value);
           if (r.ok) { s.pickup = parseTags(r.text).clean; s.handoff = null; got++; }
         }));
         await Promise.allSettled([...this.turning].filter((t) => t.m === m).map((t) => t.done));

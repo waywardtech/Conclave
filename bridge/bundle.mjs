@@ -10,7 +10,7 @@ import { minutesMarkdown } from './minutes.mjs';
 import { resultText } from '../lib/protocol.js';
 
 const oneLine = (s = '') => String(s).replace(/\s*\n\s*/g, ' ').trim();
-const digest = (text) => createHash('sha1').update(text).digest('hex');
+export const digest = (text) => createHash('sha1').update(text).digest('hex');
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** A title as a file name that is safe on Windows, macOS and in Google Drive. Accents and apostrophes stay. */
@@ -36,26 +36,40 @@ function assetMarkdown(m, asset, n) {
   const text = assetText(m, asset, n);
   if (!text) return null;
   // a few words about a file the seat made itself are not the delivery: that file is, and it is in the project
-  if (madeFile(m, asset.versions[n - 1]) && text.split(/\s+/).length < 40) return null;
+  if (!asset.versions[n - 1].text && madeFile(m, asset.versions[n - 1]) && text.split(/\s+/).length < REPORT_WORDS) return null;
   const v = asset.versions[n - 1], of = asset.versions.length;
-  const seat = m.seats.find((s) => s.id === asset.from);
+  const by = v.from || asset.from, seat = m.seats.find((s) => s.id === by);
   const made = (m.transcript.find((x) => x.id === v.msgId)?.changed || []).filter((f) => f.st !== 'D');
   const head = text.trimStart().startsWith('# ') ? [] : [`# ${oneLine(asset.title)}`, ''];
-  return [...head, `*${nameOf(m, asset.from)}${seat?.role ? ` (${oneLine(seat.role)})` : ''} · version ${n}${n < of ? ', superseded' : ''} · ${stamp(v.ts)} · from the meeting “${oneLine(m.title)}”*`, '', text.trim(), '', ...(made.length ? ['## Files made in this turn', '', ...made.map((f) => `- ${f.path}`), ''] : [])].join('\n');
+  return [...head, `*${nameOf(m, by)}${seat?.role ? ` (${oneLine(seat.role)})` : ''} · version ${n}${n < of ? ', superseded' : asset.retired ? ', retired' : ''} · ${stamp(v.ts)} · from the meeting “${oneLine(m.title)}”*`, '', text.trim(), '', ...(made.length ? ['## Files made in this turn', '', ...made.map((f) => `- ${f.path}`), ''] : [])].join('\n');
 }
 
+/** A shorter message than this, from a turn that changed files, is a report on them and not the piece itself. */
+export const REPORT_WORDS = 150;
 const madeFile = (m, v) => (m.transcript.find((x) => x.id === v.msgId)?.changed || []).some((f) => f.st !== 'D');
 
-/** Where each version of one asset belongs: the latest in `assets`, older ones in `assets/_superseded`. */
+const baseName = (m, asset) => (asset.plain ? safeName(asset.title) : `${String(m.assets.indexOf(asset) + 1).padStart(2, '0')}_${safeName(asset.title)}`);
+/** The one place in the meeting's folder where a delivery's current version is saved. */
+export const livePath = (m, asset) => `assets/${baseName(m, asset)}.md`;
+/** Where an older version of it goes. */
+export const oldPath = (m, asset, n) => `assets/_superseded/${baseName(m, asset)}_v${n}.md`;
+
+/**
+ * Where each version of one asset belongs: the latest in `assets`, older ones (and all of them, once it is
+ * retired) in `assets/_superseded`. A current version that is a file the seat made in the project is not repeated.
+ */
 export function assetFiles(m, asset) {
-  const nn = String(m.assets.indexOf(asset) + 1).padStart(2, '0');
-  const base = asset.plain ? safeName(asset.title) : `${nn}_${safeName(asset.title)}`;
   return (asset.versions || []).map((v, i, all) => {
     const n = i + 1;
+    const live = n === all.length && !asset.retired;
+    if (live && v.file) return null;
     const text = assetMarkdown(m, asset, n);
-    return text && { path: n === all.length ? `assets/${base}.md` : `assets/_superseded/${base}_v${n}.md`, text };
+    return text && { path: live ? livePath(m, asset) : oldPath(m, asset, n), text };
   }).filter(Boolean);
 }
+
+/** The version of each delivery a vote was taken on, and which have changed since. */
+const coversText = (m, v) => v.covers.map((c) => { const a = m.assets.find((x) => x.id === c.assetId), now = a?.versions?.length || c.version; return `${oneLine(a?.title || c.title)} version ${c.version}${a?.retired ? ' (retired since)' : now > c.version ? ` (OUT OF DATE: now version ${now})` : ''}`; }).join('; ') + '.';
 
 function decisionsMarkdown(m) {
   const L = [`# Decisions: ${oneLine(m.title)}`, ''];
@@ -65,6 +79,7 @@ function decisionsMarkdown(m) {
   if (!votes.length) L.push('No votes were taken.', '');
   for (const v of votes) {
     L.push(`### ${oneLine(v.question)}${v.round > 1 ? ` (ballot ${v.round})` : ''}`, '', oneLine(v.text || resultText(v)), '');
+    if (v.covers?.length) L.push(`Files as they stood when the vote opened: ${coversText(m, v)}`, '');
     v.options.forEach((o, i) => L.push(`- ${oneLine(o)}: ${v.result.scores[i]}${v.method === 'ranked' ? ' points' : ''}`));
     L.push('');
     // a secret ballot keeps no names, so there is nothing to print for it
@@ -100,19 +115,25 @@ function actionsMarkdown(m) {
 }
 
 /** One current version of each delivery, and what never arrived: where to look before using any of it. */
-function manifestMarkdown(m) {
+export function manifestMarkdown(m) {
   const cell = (s) => oneLine(s).replace(/\|/g, '\\|');
   const L = [`# Manifest: ${oneLine(m.title)}`, '', 'The current version of each delivery. Use these files; anything in assets/_superseded has been replaced.', ''];
-  if (!m.assets.length) L.push('Nothing has been delivered yet.', '');
+  const live = m.assets.filter((a) => !a.retired), gone = m.assets.filter((a) => a.retired), waiting = live.filter((a) => a.pending);
+  if (!live.length) L.push('Nothing has been delivered yet.', '');
   else {
-    L.push('| # | Delivery | From | Version | Words | Delivered | File |', '| --- | --- | --- | --- | --- | --- | --- |');
-    m.assets.forEach((a, i) => L.push(`| ${i + 1} | ${cell(a.title)} | ${cell(nameOf(m, a.from))} | ${a.versions?.length || 1} | ${a.words || 0} | ${a.ts ? stamp(a.ts) : ''} | ${cell(assetFiles(m, a).at(-1)?.path || a.file || 'in the transcript')} |`));
+    L.push('| # | Delivery | From | Version | Words | Delivered | File | Signed |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const a of live) L.push(`| ${m.assets.indexOf(a) + 1} | ${cell(a.title)} | ${cell(nameOf(m, a.from))} | ${a.versions?.length || 1} | ${a.words || 0} | ${a.ts ? stamp(a.ts) : ''} | ${cell(a.versions?.at(-1)?.file || assetFiles(m, a).find((f) => f.path === livePath(m, a))?.path || a.file || 'in the transcript')} | ${cell(signedBy(m, a).join('; ') || '')} |`);
     L.push('');
   }
+  if (waiting.length) L.push('## Newer versions waiting for the chair', '', ...waiting.map((a) => `- ${oneLine(a.title)}: ${a.pending.diff?.unlisted || 0} change${a.pending.diff?.unlisted === 1 ? '' : 's'} not in ${nameOf(m, a.pending.from)}'s own list. Version ${a.versions.length} above is still the current one.`), '');
+  if (gone.length) L.push('## Retired', '', 'Do not use these. Every version is in assets/_superseded.', '', ...gone.map((a) => `- ${oneLine(a.title)} (${nameOf(m, a.from)}), retired ${stamp(a.retired)}`), '');
   const late = undelivered(m);
   if (late.length) L.push('## Assigned but not delivered', '', ...late.map((t) => `- ${nameOf(m, t.seatId)}: ${oneLine(t.text).slice(0, 300)} (${oneLine(t.why || 'still in progress')})`), '');
   return L.join('\n');
 }
+
+/** Who signed a delivery, for which version, and whether it has changed since. */
+export const signedBy = (m, a) => (m.signs || []).filter((s) => s.assetId === a.id).map((s) => `${nameOf(m, s.seatId)}: ${oneLine(s.verdict)}, version ${s.version}${s.version < (a.versions?.length || 1) ? ' (OUT OF DATE)' : ''}`);
 
 /** Work the chair assigned that has not arrived, and that the chair has not dropped. */
 export const undelivered = (m) => (m.tasks || []).filter((t) => !['delivered', 'dropped'].includes(t.status));
@@ -160,8 +181,8 @@ export function meetingFolder(m, parent) {
 }
 
 /**
- * Write files into the meeting's folder. A file someone has edited since Conclave Studio wrote it is kept
- * beside the new one, never overwritten. `m.written` remembers what was written. Returns the paths that changed.
+ * Write files into the meeting's folder. A file someone has edited since Conclave Studio wrote it is never
+ * overwritten: that copy is kept beside the new one, or with the older versions when it is a delivery. `m.written` remembers what was written. Returns the paths that changed.
  */
 export function writeFiles(m, dir, files) {
   const written = (m.written ||= {});
@@ -174,15 +195,35 @@ export function writeFiles(m, dir, files) {
     if (had === now) { written[f.path] = now; continue; }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (had && had !== written[f.path]) {
-      const { dir: d, name, ext } = path.parse(file);
-      let kept;
-      for (let n = 1; !kept || fs.existsSync(kept); n++) kept = path.join(d, `${name} (edited${n > 1 ? ` ${n}` : ''})${ext}`);
-      fs.renameSync(file, kept);
-      changed.push(path.relative(dir, kept).split(path.sep).join('/'));
+      changed.push(keepEdited(dir, f.path));
     }
     fs.writeFileSync(file, f.text);
     written[f.path] = now;
     changed.push(f.path);
+  }
+  return changed;
+}
+
+/** Set aside a file someone has edited. An edited delivery goes with the older versions, so one copy stays live. */
+function keepEdited(dir, rel) {
+  const file = path.join(dir, ...rel.split('/')), { dir: at, name, ext } = path.parse(file);
+  const to = path.basename(at) === 'assets' ? path.join(at, '_superseded') : at;
+  fs.mkdirSync(to, { recursive: true });
+  let kept;
+  for (let n = 1; !kept || fs.existsSync(kept); n++) kept = path.join(to, `${name} (edited${n > 1 ? ` ${n}` : ''})${ext}`);
+  fs.renameSync(file, kept);
+  return path.relative(dir, kept).split(path.sep).join('/');
+}
+
+/** Take away files of Conclave Studio's own that no longer apply. One that someone has edited is set aside instead. */
+export function clearFiles(m, dir, rels) {
+  const changed = [];
+  for (const rel of rels) {
+    const file = path.join(dir, ...rel.split('/'));
+    let had = null;
+    try { had = digest(fs.readFileSync(file)); } catch { continue; }
+    if (had === m.written?.[rel]) { fs.rmSync(file); changed.push(rel); } else changed.push(rel, keepEdited(dir, rel));
+    if (m.written) delete m.written[rel];
   }
   return changed;
 }

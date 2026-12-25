@@ -504,3 +504,12 @@ details.files li { padding: 2px 0; overflow-wrap: anywhere; }
 .task .grow small { display: block; }
 .need select { flex: none; width: auto; max-width: 160px; }
 .check.wrap { white-space: normal; }
+.waiting { margin-top: 6px; padding: 8px; border: 1px solid var(--warn); border-radius: 8px; font-size: 0.85rem; }
+.chg { margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.chg del, .chg ins { display: block; text-decoration: none; overflow-wrap: anywhere; padding: 2px 6px; border-left: 3px solid; }
+.chg del { border-color: var(--err, #c33); opacity: 0.8; }
+.chg del::before { content: "− "; }
+.chg ins { border-color: var(--ok, #2a7); }
+.chg ins::before { content: "+ "; }
+.stack { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.chg mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }

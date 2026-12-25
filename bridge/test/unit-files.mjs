@@ -9,6 +9,8 @@ import { Engine, ensureMeeting, logAsset } from '../engine.mjs';
 import { bundleFiles, safeName, zip } from '../bundle.mjs';
 import { minutesMarkdown } from '../minutes.mjs';
 import { syncFolders } from '../worksync.mjs';
+import { compareVersions } from '../../lib/compare.js';
+import { spawnSync } from 'node:child_process';
 import { parseMinutes, meetingFromMinutes } from '../../lib/minutes.js';
 
 const fails = [];
@@ -92,7 +94,7 @@ script = () => `# Scene 12: the café\n\n${words(300, 'scene')}`;
 await engine.giveFloor(m.id, ada.id, 'Write scene 12 in full.');
 const root = path.join(project, 'Meetings', m.filesFolder);
 check('assigned work with no [[ASSET]] tag is still logged, under its heading', m.assets.length === 1 && m.assets[0].title === 'Scene 12: the café' && m.assets[0].from === ada.id, JSON.stringify(m.assets.map((a) => a.title)));
-check('it is saved as Markdown in the project folder the moment it arrives', tree(root).join('|') === 'assets/01_Scene 12 the café.md', tree(root).join('|'));
+check('it is saved as Markdown in the project folder the moment it arrives', tree(root).join('|') === 'assets/01_Scene 12 the café.md|manifest.md', tree(root).join('|'));
 check('the file holds the whole delivered text, not a digest', get(root, 'assets/01_Scene 12 the café.md').includes('scene299') && (get(root, 'assets/01_Scene 12 the café.md').match(/^# /gm) || []).length === 1);
 check('the meeting folder is dated, readable and safe on Windows', /^\d{4}-\d\d-\d\d Story Room “The Café”$/.test(m.filesFolder), m.filesFolder);
 const delivered = m.assets[0].msgId;
@@ -108,7 +110,12 @@ check('a real redraft is version 2 of the same asset', m.assets.length === 1 && 
 check('the latest version is the file, and the old one is kept as superseded', get(root, 'assets/01_Scene 12 the café.md').includes('redraft279') && get(root, 'assets/_superseded/01_Scene 12 the café_v1.md')?.includes('scene299'), tree(root).join('|'));
 script = () => `# Scene 12: the café\n\n${words(200, 'bo')}`;
 await engine.giveFloor(m.id, bo.id, 'Your take on scene 12.');
-check('the same title from another seat is its own asset', m.assets.length === 2 && m.assets[1].from === bo.id);
+check('the same title from another seat is a new version of the one delivery', m.assets.length === 1 && m.assets[0].versions.length === 3 && m.assets[0].versions.map((v) => v.from).join() === [ada.id, ada.id, bo.id].join() && get(root, 'assets/01_Scene 12 the café.md').includes('*Bo (Designer) · version 3'));
+script = () => `# Scene 12: the café\n\n${words(60, 'check')}\n\n[[ASSET: Scene 12: the café]]`;
+await engine.giveFloor(m.id, cy.id, 'Check scene 12.');
+check('a short check that carries the title of another seat\'s piece does not replace it', m.assets.length === 1 && m.assets[0].versions.length === 3);
+script = () => `# Palette\n\n${words(200, 'colour')}`;
+await engine.giveFloor(m.id, bo.id, 'The palette.');
 script = () => 'Sure, will do.';
 await engine.giveFloor(m.id, bo.id, 'Think about the colours.');
 check('a short acknowledgement of assigned work is not logged as a delivery', m.assets.length === 2);
@@ -145,7 +152,7 @@ check('an older meeting is put right when it opens: the link moves to the delive
   await engine.giveFloor(g.id, c.id);
   check("a facilitator's short note about a piece is not a delivery", titles() === '16-Check', titles());
   script = () => `Here are both.\n\n[[ASSET: 18-Ledger]]\n\n${words(70, 'ledger')}\n\n[[ASSET: 19-Copy]]\n\n${words(50, 'copy')}`;
-  await engine.giveFloor(g.id, b.id, 'Deliver the ledger and the copy.');
+  await engine.giveFloor(g.id, b.id, 'Deliver the budget and the copy.');
   const two = tree(path.join(tmp, 'Log')).filter((f) => /1[89]-/.test(f)).map((f) => get(path.join(tmp, 'Log'), f));
   check('two pieces in one message become two files, each with its own text', two.length === 2 && /ledger69/.test(two[0]) && !/copy1/.test(two[0]) && /copy49/.test(two[1]) && !/ledger1/.test(two[1]), titles());
   script = () => `Write \`[[ASSET: title]]\` above each piece. ${words(50)}`;
@@ -161,8 +168,104 @@ check('an older meeting is put right when it opens: the link moves to the delive
   check('a message cut short in a prompt says which file holds all of it', /trimmed; the full text is in the project folder at Meetings\/.*\/assets\/20-Long\.md/.test(calls[0].prompt) && /Deliveries saved in the project folder/.test(calls[0].prompt));
 }
 
+// ---------------------------------------------------------------- one live copy, whoever delivers it and however
+for (const git of [false, true]) {
+  const dir = path.join(tmp, git ? 'live-git' : 'live'), tag = git ? ' (with git)' : '';
+  fs.mkdirSync(dir, { recursive: true });
+  if (git) for (const a of [['init', '-q'], ['config', 'user.email', 'a@b.c'], ['config', 'user.name', 'T']]) spawnSync('git', a, { cwd: dir });
+  const g = engine.create({ title: 'Live', styleId: 'roundtable', workspace: dir, settings: { floor: 'round' }, seats: [{ provider: 'codex', name: 'Ada', role: 'Writer', build: true }, { provider: 'claude', name: 'Bo', role: 'Editor', build: true }] });
+  const [a, b] = g.seats, at = () => path.join(dir, 'Meetings', g.filesFolder);
+  // ten redeliveries of one title from two seats: some as files in the project, some over Conclave Studio's own copy, some as messages
+  for (let i = 1; i <= 10; i++) {
+    const text = `# 05-Budget\n\n${words(60)} round${i}\n`;
+    script = (o) => {
+      const how = i % 3;
+      if (how === 1) fs.writeFileSync(path.join(o.cwd, i > 5 ? '05-Budget.md' : 'budget-notes.md'), text);
+      if (how === 1 && i <= 5) fs.renameSync(path.join(o.cwd, 'budget-notes.md'), path.join(o.cwd, '05-Budget.md'));
+      if (how === 2) fs.mkdirSync(path.join(at(), 'assets'), { recursive: true });
+      if (how === 2) fs.writeFileSync(path.join(at(), 'assets', '05-Budget.md'), text);
+      return how ? 'Saved it. [[ASSET: 05-Budget]]' : `[[ASSET: 05-Budget]]\n${text}`;
+    };
+    await engine.giveFloor(g.id, i % 2 ? a.id : b.id, 'Redeliver the budget.');
+  }
+  const live = tree(dir).filter((f) => !f.startsWith('.git/') && /budget/i.test(f) && !/_superseded/.test(f));
+  check(`ten redeliveries of one title from two seats leave one live file${tag}`, live.length === 1 && get(dir, live[0]).includes('round10') && g.assets.length === 1 && g.assets[0].versions.length === 10, `${live.join('|')} assets ${g.assets.length} versions ${g.assets[0]?.versions.length}`);
+  check(`every older version is kept${tag}`, [1, 2, 3, 4, 5, 6, 7, 8, 9].every((n) => get(at(), `assets/_superseded/05-Budget_v${n}.md`)?.includes(`round${n}`)), tree(at()).join('|'));
+  check(`and the manifest names that file, with its version${tag}`, /\| 05-Budget \|[^|]*\| 10 \|/.test(get(at(), 'manifest.md')) && get(at(), 'manifest.md').includes(g.assets[0].versions.at(-1).file || 'assets/05-Budget.md') && !/not delivered/.test(get(at(), 'manifest.md')), get(at(), 'manifest.md'));
+
+  // an edit that changes something it does not list waits for the chair
+  const now = () => { const f = g.assets[0].file; return fs.readFileSync(path.isAbsolute(f) ? f : path.join(dir, f), 'utf8'); };
+  const base = now().match(/word0[^\n]*/)[0];
+  calls = []; script = () => `[[ASSET: The budget, again]]\n# 05-Budget\n\n${base.replace('word7 ', 'red7 ').replace('word20 ', '')}\n\n## Changes\n- word7 is now red7`;
+  await engine.giveFloor(g.id, b.id, 'Make word 7 red.', { edit: g.assets[0].id });
+  const as = g.assets[0];
+  check(`an edit asks for only the named change, a list and no second file${tag}`, /Change only what the work above asks for/.test(calls[0].prompt) && /list every line you touched/.test(calls[0].prompt) && /Do not write a second file/.test(calls[0].prompt));
+  check(`a change the seat did not list keeps the new version waiting${tag}`, g.assets.length === 1 && as.versions.length === 10 && as.pending?.diff.unlisted === 1 && now().includes('word7') && g.transcript.some((q) => q.event === 'held'), JSON.stringify(as.pending?.diff));
+  const c = engine.changesOf(g, as);
+  check(`the chair can see exactly what changed${tag}`, c.pending && c.changes.length === 1 && !c.changes[0].listed && c.changes[0].after.includes('red7'));
+  await engine.assetControl(g.id, { assetId: as.id, op: 'reject' });
+  check(`turning it down leaves the last version current${tag}`, !as.pending && as.versions.length === 10 && now().includes('word7'));
+  if (as.versions.at(-1).file || !git) {
+    script = (o) => { const f = path.isAbsolute(as.file) ? as.file : path.join(o.cwd, as.file); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('word9 ', 'blue9 ')); return 'Done. [[ASSET: 05-Budget]]'; };
+    await engine.giveFloor(g.id, a.id, 'Tidy the budget.', { edit: as.id });
+    check(`a file changed in place goes back while its version waits${tag}`, !!as.pending && now().includes('word9') && !now().includes('blue9'), JSON.stringify(as.pending?.diff));
+    await engine.assetControl(g.id, { assetId: as.id, op: 'accept' });
+    check(`accepting it makes it current${tag}`, as.versions.length === 11 && now().includes('blue9') && !as.pending);
+  }
+  const was = now();
+  script = () => `[[ASSET: 05-Budget]]\n${was.replace('word5 ', 'green5 ')}\n\n## Changes\n- word5 became green5`;
+  const n = as.versions.length;
+  await engine.giveFloor(g.id, b.id, 'Make word 5 green.', { edit: as.id });
+  check(`an edit that lists what it changed is current at once${tag}`, as.versions.length === n + 1 && !as.pending && as.versions.at(-1).diff.unlisted === 0 && now().includes('green5'), JSON.stringify([as.pending?.diff, as.versions.at(-1).diff]));
+
+  await engine.assetControl(g.id, { assetId: as.id, op: 'retire' });
+  const left = tree(dir).filter((f) => !f.startsWith('.git/') && /budget/i.test(f) && !/_superseded/.test(f));
+  check(`a retired delivery leaves no live file, and the manifest says so${tag}`, !left.length && /## Retired[\s\S]*05-Budget/.test(get(at(), 'manifest.md')) && get(at(), `assets/_superseded/05-Budget_v${n + 1}.md`)?.includes('green5'), left.join('|'));
+  calls = []; script = () => 'Ok.'; await engine.giveFloor(g.id, a.id);
+  check(`seats are no longer pointed at it${tag}`, !/“05-Budget” by/.test(calls[0].prompt));
+  await engine.assetControl(g.id, { assetId: as.id, op: 'restore' });
+  check(`and it can be brought back${tag}`, now().includes('green5') && !as.retired && get(at(), `assets/_superseded/05-Budget_v${n + 1}.md`) === null, tree(at()).join('|'));
+}
+{
+  // a file the chair has changed since is never removed
+  const dir = path.join(tmp, 'mine'); fs.mkdirSync(dir, { recursive: true });
+  const g = engine.create({ title: 'Mine', styleId: 'roundtable', workspace: dir, settings: { floor: 'round' }, seats: [{ provider: 'codex', name: 'Ada', role: 'Writer', build: true }] });
+  script = (o) => { fs.writeFileSync(path.join(o.cwd, 'Plan.md'), `# Plan\n${words(60)}`); return 'Saved. [[ASSET: Plan]]'; };
+  await engine.giveFloor(g.id, g.seats[0].id, 'The plan.');
+  fs.appendFileSync(path.join(dir, 'Plan.md'), '\nThe chair\'s own line.');
+  script = () => `[[ASSET: Plan]]\n# Plan\n${words(70, 'new')}`;
+  await engine.giveFloor(g.id, g.seats[0].id, 'Again.');
+  check('an older copy the chair has changed is left where it is, and the room says so', /own line/.test(get(dir, 'Plan.md')) && g.transcript.some((q) => q.event === 'kept' && /left where it is/.test(q.text)));
+}
+
+{
+  // seen with real Claude Code seats: remarks around the piece were saved as part of it, and made a listed edit look silent
+  const g = engine.create({ title: 'Remarks', styleId: 'roundtable', settings: { floor: 'round' }, seats: [{ provider: 'claude', name: 'Ada', role: 'Writer' }, { provider: 'claude', name: 'Bo', role: 'Editor' }] });
+  const [a, b] = g.seats, text = () => bundleFiles(g).find((f) => /^assets\/[^_][^/]*Timeline\.md$/.test(f.path)).text;
+  script = () => `The folder is empty, so I wrote this from the brief.\n\n[[ASSET: Timeline]]\n- 09:00 red flag. ${words(40)}\n- 10:00 race.\n\n@Bo, please check the last line.\n\n[[DID: timeline]]`;
+  await engine.giveFloor(g.id, a.id, 'Write the timeline.', { quiet: true });
+  check('what a seat says to the room around a piece stays out of its file', /red flag/.test(text()) && !/folder is empty|please check/.test(text()) && /folder is empty/.test(g.transcript.find((x) => x.id === g.assets[0].msgId).text), text());
+  script = () => `I made the one change. A green flag usually means go, so the hold now reads backwards.\n\n[[ASSET: Timeline]]\n- 09:00 green flag. ${words(40)}\n- 10:00 race.\n\n## Changes\n- 09:00: "red flag" is now "green flag"`;
+  await engine.giveFloor(g.id, b.id, 'Make the flag green.', { edit: g.assets[0].id, quiet: true });
+  check('and do not count as changes the seat left off its list', g.assets[0].versions.length === 2 && !g.assets[0].pending && g.assets[0].versions[1].diff.changes === 1 && !/means go/.test(text()), JSON.stringify(g.assets[0].pending?.diff || g.assets[0].versions.at(-1).diff));
+}
+
+// ---------------------------------------------------------------- comparing two versions
+{
+  const body = '# Notes\n*Ada · **version 1***\n\n- He folds the map away and keeps the key.\n- The bus is at nine.\n- He did not sign the form.';
+  const diff = (to, list = '') => compareVersions(body, `${to}${list ? `\n\n## Changes\n${list}` : ''}`);
+  let c = diff(body.replace('version 1', 'version 2').replace(' and keeps the key', '').replace('nine', 'ten'), '- The bus moved from nine to ten.');
+  check('a listed change and a silent one are told apart', c.changes.length === 2 && c.unlisted === 1 && /map/.test(c.changes.find((x) => !x.listed).before));
+  c = diff(body.replace('did not sign', 'did sign'), '- Nothing else touched.');
+  check('dropping one small word like “not” is a change, and unlisted', c.changes.length === 1 && c.unlisted === 1);
+  check('a new version number and spacing are not changes', diff(body.replace('version 1', 'version 2').replace(/\n- /g, '\n\n* ')).changes.length === 0);
+  c = compareVersions('Beat 7. Beat 8. Beat 9.', 'Drum 7. Beat 8. Silence 9.\n\n## Changes\n- Beat 7 is now drum 7');
+  check('a silent edit does not pass because its old word is on the list for another change', c.unlisted === 1, JSON.stringify(c.changes));
+  check('a scene heading with “change” in it does not hide what is under it', compareVersions('## Costume changes\nRed coat.', '## Costume changes\nBlue coat.').unlisted > 0);
+}
+
 // ---------------------------------------------------------------- the record: export any time
-fs.appendFileSync(path.join(root, 'assets', '02_Scene 12 the café.md'), '\nMy own margin note.');
+fs.appendFileSync(path.join(root, 'assets', '01_Scene 12 the café.md'), '\nMy own margin note.');
 m.asks.push({ id: 'q1', from: bo.id, text: 'Colour or black and white?', open: true, ts: Date.now() });
 script = () => 'Noted. [[PASS]]';
 await engine.say(m.id, 'Colour. Final.');
@@ -175,7 +278,7 @@ const x = await engine.exportFiles(m.id);
 check('Export writes the whole record at any time', x.dir === root && ['minutes.md', 'decisions.md', 'actions.md', 'pickups.md'].every((f) => get(root, f)), tree(root).join('|'));
 check('decisions.md has the vote with its scores and who was absent', /Aye: 1/.test(get(root, 'decisions.md')) && /\*\*Bo:\*\* absent/.test(get(root, 'decisions.md')));
 check("decisions.md has the chair's ruling next to the question", /Bo asked:\*\* Colour or black and white\?\n\s+\*\*Chair:\*\* Colour\. Final\./.test(get(root, 'decisions.md')));
-check('a file someone edited is kept beside the fresh one', /margin note/.test(get(root, 'assets/02_Scene 12 the café (edited).md') || '') && !/margin note/.test(get(root, 'assets/02_Scene 12 the café.md')));
+check('a delivery someone edited is kept with the older versions, and one copy stays live', /margin note/.test(get(root, 'assets/_superseded/01_Scene 12 the café (edited).md') || '') && !/margin note/.test(get(root, 'assets/01_Scene 12 the café.md')) && !tree(root).some((f) => /^assets\/[^/]*edited/.test(f)));
 const n1 = tree(root).length; await engine.exportFiles(m.id);
 check('exporting twice makes no second copies', tree(root).length === n1);
 const z = zip(bundleFiles(m));
@@ -234,7 +337,7 @@ check('a reply that is only a work note is shown, not left blank', f.transcript.
 const md = minutesMarkdown({ ...m, list: [{ text: 'Closed one', by: ada.id, done: true }, { text: 'Parked idea', by: bo.id, done: true, archived: 1, archivedOpen: true }], actions: [{ text: 'Do it', by: ada.id, done: false }] });
 const back = parseMinutes(md);
 check('minutes show an item set aside as open, not finished', /- \[ \] Parked idea \(set aside\) \(proposed by Bo\)/.test(md) && /- \[x\] Closed one/.test(md));
-check('a versioned asset reads back from the minutes', back.assets.some((a) => a.title === 'Scene 12: the café' && a.from === 'Ada' && a.words > 0), JSON.stringify(back.assets));
+check('a versioned asset reads back from the minutes', back.assets.some((a) => a.title === 'Scene 12: the café' && a.from === 'Bo' && a.words > 0), JSON.stringify(back.assets));
 const again = engine.importMeeting(meetingFromMinutes(back, null, (p) => `${p}${Math.random().toString(36).slice(2)}`));
 check('an item set aside is still set aside after importing the minutes', again.list.some((i) => i.text === 'Parked idea' && i.archivedOpen && i.done) && !again.list.some((i) => i.text === 'Closed one' && i.archivedOpen));
 

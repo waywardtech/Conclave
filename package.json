@@ -1,6 +1,6 @@
 {
   "name": "edge-conclave-studio",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "private": true,
   "description": "Edge Conclave Studio: chair a meeting of AIs. Claude Code, Codex, Gemini CLI and Antigravity CLI take their seats through their own command-line apps.",
   "license": "MIT",

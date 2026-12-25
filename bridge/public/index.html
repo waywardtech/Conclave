@@ -57,11 +57,15 @@ No</textarea></label>
     <form method="dialog" class="dlg">
       <h3 id="assignTitle">Assign work</h3>
       <p class="muted" id="assignHint" style="font-size:13px;margin:0"></p>
-      <label>What should they deliver?<textarea name="work" rows="6" required placeholder="Describe the work, the format you want back, and anything it must include."></textarea></label>
+      <p class="needwarn small-print hidden" id="assignLimit" style="margin:0"></p>
+      <label>What should they do?<textarea name="work" rows="6" required placeholder="Describe the work, the format you want back, and anything it must include."></textarea></label>
+      <label>What comes back<select name="kind"></select></label>
+      <p class="muted small-print" id="assignKindHint" style="margin:0"></p>
       <div class="row">
         <label>Time limit (minutes)<input name="minutes" type="number" min="1" max="60" value="10"></label>
       </div>
       <label class="check wrap" id="assignBuildRow"><input type="checkbox" name="build">Let this seat create and change project files for this work</label>
+      <label class="check wrap"><input type="checkbox" name="quiet">No discussion afterwards: other seats it mentions do not reply</label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Assign</button></menu>
     </form>
   </dialog>

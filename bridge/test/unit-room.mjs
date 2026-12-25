@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Engine } from '../engine.mjs';
+import { Usage } from '../usage.mjs';
 import { minutesMarkdown } from '../minutes.mjs';
 import { readyPersonas, getPersona, PERSONA_DISCLAIMER } from '../../lib/personas.js';
 import { sigilSvg, fallbackSigil } from '../../lib/sigils.js';
@@ -105,6 +106,83 @@ const turnOf = (o) => (o.prompt.split('## Your turn now')[1] || '');
   const copy = engine.importMeeting(JSON.parse(JSON.stringify(r)));
   check('rulings survive an export and import', copy.rulings.length === r.rulings.length && copy.seats.some((s) => s.id === copy.rulings[0].asks[0].from) && copy.settings.testRun);
   calls = []; script = () => 'Fine. [[PASS]]';
+}
+
+// ---- what the third production run asked for: warnings before a limit, signatures, and an agenda that moves once
+{
+  const usage = new Usage(), e = new Engine({ store, config, askFn, usage }), hour = 3600000, now = Date.now();
+  for (let i = 0; i < 10; i++) usage.add('claude', { ok: true, ts: now - 30 * hour + i });
+  usage.add('claude', { ok: false, reason: 'limit', ts: now - 30 * hour + 20 });
+  usage.add('claude', { ok: false, reason: 'limit', ts: now - 30 * hour + 21 });
+  check('the calls before a limit are remembered, and seats failing together count once', usage.of('claude').stop.calls === 10 && usage.of('claude').calls === 0);
+  const back = new Usage(); back.load(`${Array.from({ length: 6 }, (_, i) => JSON.stringify({ t: new Date(now - i * 1000 - 5000).toISOString(), event: 'call', provider: 'codex', ok: true })).join('\n')}\n${JSON.stringify({ t: new Date(now).toISOString(), event: 'call', provider: 'codex', ok: false, reason: 'limit' })}\n{"t":"cut`);
+  check('they are read back from the diagnostics log', back.of('codex').stop.calls === 6);
+  const r = e.create({ title: 'Limits', styleId: 'roundtable', agenda: 'One\nTwo\nThree\nFour', workspace: path.join(tmp, 'limits'), settings: { floor: 'chair' }, seats: [{ provider: 'claude', name: 'Ada', role: 'Writer', facilitator: true }, { provider: 'claude', name: 'Bo', role: 'Editor' }, { provider: 'codex', name: 'Cy', role: 'Producer' }] });
+  const [a, b, c] = r.seats, seen = (ev) => r.transcript.filter((x) => x.event === ev);
+  script = () => 'Fine.';
+  for (let i = 0; i < 7; i++) await e.giveFloor(r.id, a.id, 'Say one thing.', { chat: true });
+  check('no warning while an app is well short of where it stopped', !seen('near-limit').length);
+  await e.giveFloor(r.id, b.id, 'And another.', { chat: true });
+  await e.giveFloor(r.id, b.id, 'And another.', { chat: true });
+  check('the chair is warned once before an app reaches where it last stopped', seen('near-limit').length === 1 && /Claude Code may be close to its usage limit.*stopped after 10/.test(seen('near-limit')[0].text) && e.view(r).appUse.find((u) => u.provider === 'claude').near, seen('near-limit')[0]?.text);
+  const real = e.ask; e.ask = async () => ({ ok: false, kind: 'failed', reason: 'limit', error: 'hit a usage limit' });
+  await e.giveFloor(r.id, a.id, `The whole brief. ${'detail '.repeat(700)}END`);
+  e.ask = real;
+  check('one seat meeting a limit marks every seat on that app', a.outOf === 'limit' && b.outOf === 'limit' && !c.outOf);
+  calls = []; await e.giveFloor(r.id, c.id);
+  check('and the others are told not to hand those seats work', /Cannot take work right now: Ada \(on an app that has hit its usage limit\), Bo/.test(calls[0].prompt));
+  await e.moveSeats(r.id, 'claude', 'codex');
+  check('moving the seats takes each open job with its full brief', !a.outOf && !b.outOf && /END/.test(a.handoff.text) && /1 unfinished assignment moved/.test(r.transcript.findLast((x) => /^Moved 2 seats/.test(x.text)).text));
+
+  calls = []; script = () => `[[ASSET: 14 addendum]]\nCONFIRMED. ${'word '.repeat(60)} @Cy what do you think?`;
+  const said = () => r.transcript.filter((x) => x.kind === 'msg').length, n0 = said();
+  await e.giveFloor(r.id, b.id, 'Check it.', { chat: true, quiet: true });
+  check('“Answer in the chat” saves no delivery, and still counts as done', !r.assets.length && r.tasks.at(-1).status === 'delivered' && /Reply in the chat only/.test(calls[0].prompt) && !/Put \[\[ASSET/.test(calls[0].prompt));
+  check('“No discussion afterwards” stops the seats it mentions from replying', said() === n0 + 1 && calls.length === 1);
+
+  script = () => `[[ASSET: 02-Map]]\n${'map '.repeat(60)}`;
+  await e.giveFloor(r.id, b.id, 'Write the map.');
+  script = () => 'Read it all. [[SIGN: 02-Map | CONFIRMED]]';
+  await e.giveFloor(r.id, c.id, 'Sign the map.', { chat: true });
+  check('a signature names the version it covers', r.signs.length === 1 && r.signs[0].version === 1 && r.signs[0].verdict === 'CONFIRMED');
+  script = () => 'For. [[VOTE: 1]]'; await e.vote(r.id, { question: 'Lock it?', options: ['Aye', 'No'] });
+  let free; script = (o) => (nameIn(o) === 'Cy' ? new Promise((res) => { free = () => res('Signed. [[SIGN: 02 | NOT CONFIRMED]]'); }) : `[[ASSET: 02-Map]]\n${'map '.repeat(60)} later\n\n## Changes\n- added later`);
+  const slowSign = e.giveFloor(r.id, c.id, 'Sign again.', { chat: true }); while (!free) await new Promise((res) => setTimeout(res, 5));
+  await e.giveFloor(r.id, b.id, 'Add a word.');
+  free(); await slowSign;
+  check('a signature given while the file was changing covers the version the seat read', r.signs.length === 1 && r.signs[0].version === 1 && r.assets[0].versions.length === 2 && r.signs[0].verdict === 'NOT CONFIRMED');
+  await e.exportFiles(r.id);
+  const read = (f) => fs.readFileSync(path.join(r.workspace, 'Meetings', r.filesFolder, f), 'utf8');
+  check('the manifest and decisions show signatures and votes that are out of date', /version 1 \(OUT OF DATE\)/.test(read('manifest.md')) && /02-Map version 1 \(OUT OF DATE: now version 2\)/.test(read('decisions.md')));
+  const copy = e.importMeeting(JSON.parse(JSON.stringify(r)));
+  check('signatures survive an export and import', copy.signs[0]?.seatId === copy.seats[2].id && copy.assets[0].versions[1].from === copy.seats[1].id);
+
+  script = () => 'All covered. [[NEXT]]';
+  await e.giveFloor(r.id, a.id);
+  const on = () => r.agenda.filter((x) => x.done).length;
+  check('the facilitator moves the agenda on', on() === 1);
+  script = () => 'Fine.'; await e.say(r.id, '@Ada Next item.');
+  check('the chair moving it on moments later is asked first, so no item is skipped', on() === 1 && !!r.moveAsk && seen('move-ask').length === 1);
+  e.patchMeeting(r.id, { stayItem: true });
+  check('staying clears the question', on() === 1 && !r.moveAsk);
+  await e.say(r.id, '@Ada Next item.');
+  check('and after that the chair can move it on', on() === 2);
+  let done; script = (o) => (nameIn(o) === 'Bo' ? new Promise((res) => { done = () => res('Here. ' + 'word '.repeat(40)); }) : 'Moving on. [[NEXT]]');
+  r.moved.ts = 0;
+  const job = e.giveFloor(r.id, b.id, 'A long audit.'); while (!done) await new Promise((res) => setTimeout(res, 5));
+  await e.giveFloor(r.id, a.id);
+  check('the agenda does not leave work behind without asking', on() === 2 && /still being done by Bo/.test(r.moveAsk?.text || ''));
+  e.patchMeeting(r.id, { nextItem: true }); done(); await job;
+  check('the chair can move it on anyway', on() === 3 && !r.moveAsk);
+
+  const long = `Rule: ${'a long ruling '.repeat(80)}END`;
+  e.patchMeeting(r.id, { ruling: { text: long } });
+  check('a ruling is shown whole in the room', r.transcript.at(-1).text.endsWith('END'));
+  r.actions.push({ id: 't1', text: 'Ship the map', by: a.id, owner: b.id, done: false }, { id: 't2', text: 'Call the venue', by: a.id, owner: c.id, done: false });
+  calls = []; script = (o) => (nameIn(o) === 'Bo' ? 'Pickup: all done. [[DONE: action 1]] [[DONE: action 2]]' : 'Pickup: the venue has not answered.');
+  await e.adjourn(r.id);
+  check('adjourning asks owners to close finished actions, and each can close only its own', r.actions[0].done && !r.actions[1].done && calls.some((o) => nameIn(o) === 'Bo' && /action 1\. Ship the map/.test(o.prompt)), JSON.stringify(r.actions.map((x) => x.done)));
+  script = () => 'Fine. [[PASS]]'; calls = [];
 }
 
 // ---- persona library and sigils

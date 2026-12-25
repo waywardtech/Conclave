@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fetch } from './fetch.mjs';
 
 const here = import.meta.dirname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave2-ready-'));
@@ -317,6 +318,37 @@ try {
   m = await meeting(id, (x) => !x.seats.some((s) => s.provider === 'codex') && !x.busy);
   off('codex.spent');
   check('one press moves them all, with a handoff note', m.seats.find((s) => s.id === codexSeat.id).handoff?.source === 'record' && !m.appsOut.length && /Moved \d+ seat/.test(m.transcript.at(-1).text), m.transcript.at(-1).text);
+
+  // ---- an edit that changes more than it says, an answer in the chat, and taking a delivery out of use
+  const seat = m.seats.find((s) => !s.removed && s.provider === 'claude');
+  await api(`meetings/${id}/floor`, { seatId: seat.id, extra: 'DELIVERTEST 07-Beats' });
+  m = await meeting(id, (x) => x.assets.some((a) => a.title === '07-Beats') && !x.busy);
+  const beats = m.assets.find((a) => a.title === '07-Beats');
+  await page.click(`.seat[data-seat="${seat.id}"] [data-assign]`);
+  await page.waitForSelector('#assignDlg[open]');
+  await page.fill('#assignDlg textarea', 'EDITTEST 07-Beats');
+  check('Assign points out that the work names a saved delivery', /This names “07-Beats”/.test(await text('#assignKindHint')));
+  await page.selectOption('#assignDlg select[name="kind"]', beats.id);
+  await page.screenshot({ path: path.join(tmp, 'assign-edit.png') });
+  await page.click('#assignDlg button[value="ok"]');
+  await has('#needs', /A new version is waiting/);
+  await page.click('#needs [data-changes]');
+  await page.waitForSelector('#minDlg[open] .chg');
+  check('the room shows the changes a seat did not list, before the version is current', /own list|'s list of changes \(1\)/.test(await text('#minBody')) && /silence 50/.test(await text('#minBody')) && (await api(`meetings/${id}`)).assets.find((a) => a.id === beats.id).versions.length === 1, (await text('#minBody')).slice(0, 120));
+  check('and marks the words that differ in a long line', (await page.$$eval('#minBody .chg ins mark', (l) => l.map((e) => e.textContent))).join('|') === 'drum|silence', (await page.$$eval('#minBody .chg ins mark', (l) => l.map((e) => e.textContent))).join('|'));
+  await page.screenshot({ path: path.join(tmp, 'changes.png') });
+  await page.click('#minClose');
+  await page.click('#needs [data-assetop^="accept"]');
+  m = await meeting(id, (x) => x.assets.find((a) => a.id === beats.id).versions.length === 2 && !x.busy);
+  const beatFiles = () => files(cloud).filter((f) => /07-Beats/.test(f) && !/_superseded/.test(f));
+  check('accepting it makes it the one live file', beatFiles().length === 1 && !m.assets.find((a) => a.id === beats.id).pending, beatFiles().join(' | '));
+  await page.click('.tab[data-tab="assets"]');
+  await page.click(`[data-assetop="retire:${beats.id}"]`);
+  await has('#pane', /07-Beats[\s\S]*retired/);
+  check('a delivery can be retired from the Assets tab', !beatFiles().length && !!(await page.$(`[data-assetop="restore:${beats.id}"]`)), beatFiles().join(' | '));
+  await page.screenshot({ path: path.join(tmp, 'assets.png') });
+  const odd = await api('ready', { apps: [{ provider: 'antigravity', seats: ['Red Team'] }] });
+  check('a seat with an app that is not recognised is named, and not passed over', odd.ok === false && /Red Team: “antigravity” is not an app Conclave Studio knows/.test(odd.apps[0].error), odd.apps?.[0]?.error);
   check('no check files are left anywhere in the project', !files(cloud).some((f) => /conclave-check/.test(f)));
 
   // ---- phones
@@ -331,7 +363,7 @@ try {
   check('on a phone, an asset title goes to its message in the chat', await phone.$eval('.room', (e) => e.dataset.pane) === 'chat' && !!(await phone.$('#feed .reading')));
   await phone.close();
 } catch (e) {
-  check('test run finished', false, e.stack);
+  check('test run finished', false, `${e.stack}${e.cause ? ` · cause: ${e.cause.code || ''} ${e.cause.message}` : ''}`);
   console.log(out.slice(-1500));
   await page.screenshot({ path: path.join(tmp, 'failed.png') }).catch(() => {});
 } finally {
