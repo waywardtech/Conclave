@@ -9,6 +9,7 @@
 //   SPENTTEST in the chair's last line -> Codex is out of credits, and Claude Code is at its session limit
 //   LONGTEST in the chair's last line -> a long reply (tests facilitator summaries)
 //   SLOWTEST in the chair's last line -> every app takes 4 seconds (tests Stop)
+//   EDITTEST <title> in work assigned to one seat -> the same piece with two changes, and only one of them listed
 //   DELIVERTEST <title> in work assigned to one seat -> the piece, in full; HANGTEST there hangs Gemini
 // FAKE_FAIL_KIND=<kind> makes that app fail every turn (tests seats that sit out); FAKE_LEAN=1 makes
 // every app reject newer flags (tests the fallback to long-standing ones).
@@ -92,6 +93,10 @@ process.stdin.on('end', async () => {
   if (given) {
     try { text = badFolder ? 'cannot' : fs.readFileSync(given[1], 'utf8').trim(); } catch { text = 'cannot'; }
     if (wanted && build && !badFolder) fs.writeFileSync(wanted[1], text);
+  }
+  else if (/EDITTEST/.test(turn)) {
+    const title = /EDITTEST ([^\n]+)/.exec(turn)[1].trim();
+    text = `[[ASSET: ${title}]]\n# ${title}\n\n${Array.from({ length: 120 }, (_, i) => (i === 7 ? 'drum 7' : i === 50 ? 'silence 50' : `beat ${i}`)).join('. ')}.\n\n## Changes\n- beat 7 is now drum 7`;
   }
   else if (/DELIVERTEST/.test(turn)) {
     const title = /DELIVERTEST ([^\n]+)/.exec(turn)[1].trim();

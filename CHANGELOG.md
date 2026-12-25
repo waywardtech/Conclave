@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.3.3 (not yet released): one live copy, and no silent changes
+
+From a third production run with 10 seats, checked against the saved meeting, the files and the diagnostics log.
+
+**Deliveries**
+
+- **One live copy.** A title is one delivery, whichever seat sends it. A file that a building seat saves itself is that
+  delivery and not a second copy. Older versions go to `assets/_superseded`. A copy you have changed is never removed.
+- **Compared with the last version.** The room says how many changes a redelivery has and how many the seat left off its
+  list, and **See changes** marks them. When you asked for an edit, unlisted changes keep the new version waiting for you.
+- **Remarks stay in the chat.** What a seat says to the room above or below a piece is no longer saved in its file.
+- **Retire and Bring back** on the Assets tab. `manifest.md` is rewritten whenever anything changes.
+- **Signatures and votes name the versions they cover,** and show as out of date when a file changes.
+
+**Apps**
+
+- **A warning before a limit,** from the number of calls an app had answered when it last stopped on this PC.
+- **A limit marks every seat on the app,** not only the one that met it. Moving seats takes each open job's full brief.
+- **An app that is not recognised is named,** and the meeting does not start.
+
+**Running the room**
+
+- **Assign** can ask for an edit of a saved delivery, or an answer in the chat with no file, and can stop other seats from
+  discussing the result.
+- **The agenda asks before it moves** when someone else has just moved it, or when assigned work is still open.
+- Rulings are shown whole. When the meeting adjourns, seats are asked to close the actions they have finished.
+
 ## 2.3.2 (not yet released): meetings that keep going, and decisions that hold
 
 From two more production runs with 18 seats, checked against the saved meeting and the diagnostics log.

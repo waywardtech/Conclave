@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fetch } from './fetch.mjs';
 
 const here = import.meta.dirname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conclave2-test-'));

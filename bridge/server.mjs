@@ -11,6 +11,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Config, Store, findDriveFolders } from './store.mjs';
 import { Engine, projectFiles } from './engine.mjs';
+import { Usage } from './usage.mjs';
 import { assetText, bundleFiles, safeName, undelivered, zip } from './bundle.mjs';
 import { canBuild, checkProviders, probeFolder, PROVIDERS, providerList, testProvider } from './providers.mjs';
 import { parseMinutes, meetingFromMinutes } from '../lib/minutes.js';
@@ -39,10 +40,14 @@ function log(event, data = {}) {
   } catch { /* logging must never break a meeting */ }
 }
 
+// how many calls each app has answered lately, read back from the log so that a restart does not forget
+const usage = new Usage();
+for (const f of ['edge-conclave-studio.1.log', 'edge-conclave-studio.log']) { try { usage.load(fs.readFileSync(path.join(config.logDir, f), 'utf8')); } catch { /* no log yet */ } }
+
 // ---- live updates: changes to a meeting are sent at most every 150 ms per meeting
 const pending = new Map();
 const engine = new Engine({
-  store, config,
+  store, config, usage,
   onCall(c) {
     log('call', c);
     noteApp(c.provider, c);
@@ -121,10 +126,14 @@ async function checkApp(id, { dir = null, write = false, trust = true } = {}) {
   return good(found);
 }
 
+const unknownApp = (id, seats) => `${Array.isArray(seats) && seats.length ? `${seats.map(String).join(', ').slice(0, 300)}: ` : ''}“${String(id || '').slice(0, 60)}” is not an app Conclave Studio knows. Choose one of these for the seat: ${Object.values(PROVIDERS).map((p) => p.app).join(', ')}.`;
+
 /** Check every app a meeting will use, all at once. */
 async function checkReady({ apps = [], workspace, trust = true, again = false }) {
   const dir = workspace ? path.resolve(String(workspace)) : null;
   const wanted = new Map();
+  // a seat whose app Conclave Studio does not know cannot take part, so it is named and not passed over
+  const unknown = apps.filter((a) => !PROVIDERS[a?.provider]).map((a) => ({ provider: String(a?.provider || ''), app: String(a?.provider || 'No app'), ok: false, reason: 'unknown', read: null, write: null, copy: null, warn: null, error: unknownApp(a?.provider, a?.seats) }));
   for (const a of apps) if (PROVIDERS[a?.provider] && a.provider !== 'demo') wanted.set(a.provider, wanted.get(a.provider) || !!a.build);
   if (again) {
     for (const id of wanted.keys()) answered.delete(id);
@@ -137,6 +146,7 @@ async function checkReady({ apps = [], workspace, trust = true, again = false })
     }
     return checking.get(key);
   }));
+  results.push(...unknown);
   const copies = results.filter((r) => r.copy);
   return { ok: results.every((r) => r.ok), apps: results, workCopy: copies.length ? { why: copies.map((r) => r.copy).join(' ') } : null };
 }
@@ -300,6 +310,8 @@ async function api(req, res, url, ctx = { remote: false }) {
   if (parts.length === 1) {
     if (method === 'GET') return json(res, 200, engine.list());
     if (method === 'POST') {
+      const odd = (b.seats || []).filter((s) => s.provider && !PROVIDERS[s.provider]);
+      if (odd.length) return json(res, 400, { error: unknownApp(odd[0].provider, odd.filter((s) => s.provider === odd[0].provider).map((s) => s.name || 'A seat')) });
       // an app that has just failed its check cannot be slipped past setup; checking again clears it
       const bad = [...new Set((b.seats || []).map((s) => s.provider))].map((id) => refused.get(id)).find((r) => r && r.at > Date.now() - READY_MS);
       if (bad && b.convene !== false) return json(res, 409, { error: `${bad.error} Then check the apps again, or give those seats another app.` });
@@ -327,7 +339,7 @@ async function api(req, res, url, ctx = { remote: false }) {
   switch (action) {
     case 'say': background(engine.say(id, b.text)); return json(res, 200, { ok: true });
     case 'convene': background(engine.convene(id, { seatIds: b.seatIds, rollcall: b.rollcall !== false })); return json(res, 200, { ok: true });
-    case 'floor': background(engine.giveFloor(id, b.seatId, b.extra, { build: b.build === true, minutes: b.minutes })); return json(res, 200, { ok: true });
+    case 'floor': background(engine.giveFloor(id, b.seatId, b.extra, { build: b.build === true, minutes: b.minutes, edit: b.edit || null, chat: b.chat === true, quiet: b.quiet === true })); return json(res, 200, { ok: true });
     case 'retry': background(engine.retry(id, b.msgId)); return json(res, 200, { ok: true });
     case 'cancel': engine.cancel(id, b.seatId); return json(res, 200, { ok: true });
     case 'stop': return json(res, 200, { cancelled: engine.stop(id) });
@@ -353,6 +365,12 @@ async function api(req, res, url, ctx = { remote: false }) {
       if (!text) return json(res, 404, { error: a ? 'The message that delivered this is no longer in the meeting' : 'That asset is not in this meeting' });
       res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(text);
+    }
+    case 'asset': await engine.assetControl(id, { assetId: b.assetId, op: b.op }); return json(res, 200, { ok: true });
+    case 'asset-changes': {
+      const a = open.assets.find((x) => x.id === parts[3]);
+      const c = a && engine.changesOf(open, a, Number(url.searchParams.get('version')) || 0);
+      return c ? json(res, 200, c) : json(res, 404, { error: 'There is no earlier version to compare this with' });
     }
     case 'seat': engine.patchSeat(id, b.seatId, b); return json(res, 200, { ok: true });
     case 'switch-app': background(engine.switchApp(id, b.seatId, b.provider, b.model)); return json(res, 200, { ok: true });

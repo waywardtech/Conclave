@@ -2,7 +2,27 @@
 
 Plans, not promises. Each item ships only with tests and an honest entry in [TESTING.md](TESTING.md).
 
-## Next release: 2.3.2 (built, not yet published)
+## Next release: 2.3.3 (built, not yet published)
+
+From the third production run: 10 seats on 2.3.2, a 73-entry test log and a 12-item handoff, checked against the
+saved meeting, the diagnostics log and the code. In this order:
+
+1. **One live copy of each delivery.** A title is one delivery, whoever delivers it. A file a building seat saves
+   itself is the same delivery, not a second copy. The chair can retire a file, and the manifest is rewritten each
+   time.
+2. **A warning before an app reaches its limit.** Count the calls to each app, and warn as the count nears the point
+   where that app last stopped on this PC. When one seat meets a limit, every seat on that app shows it.
+3. **Compare every redelivery with the last version.** Seats are asked to change only what was asked and to list
+   every line. When the chair asked for an edit, a version with a change the seat did not list waits for the chair.
+4. **Sign-offs name the versions they cover,** and show as out of date when one of those files changes.
+5. **Smaller fixes:** "Answer in chat, no file" and "No discussion afterwards" on Assign; a question before the
+   agenda moves twice or leaves work behind; an app that is not recognised is named; whole rulings in the room;
+   seats close their finished actions when the meeting adjourns.
+
+Left for 2.4.0: the consistency check across files (named facts need more than word matching to be worth trusting)
+and Google Docs export (it needs the maintainer's decision about sending meeting data to Google).
+
+## Before that: 2.3.2 (built, not yet published)
 
 From two full production runs with 18 seats, checked against the meeting record and the code.
 
