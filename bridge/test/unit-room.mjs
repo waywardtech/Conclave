@@ -29,6 +29,84 @@ const engine = new Engine({ store, config, askFn });
 const nameIn = (o) => (o.prompt.match(/- Your name: (.+)/) || [])[1];
 const turnOf = (o) => (o.prompt.split('## Your turn now')[1] || '');
 
+// ---- what two 18-seat meetings asked for: decisions that hold, and carrying on when an app fails
+{
+  engine.retryWait = 5;
+  const r = engine.create({ title: 'Rules', styleId: 'roundtable', agenda: 'One\nTwo\nThree\nFour', workspace: path.join(tmp, 'rules'), settings: { floor: 'chair', testRun: true }, seats: [{ provider: 'claude', name: 'Ada', role: 'Writer' }, { provider: 'codex', name: 'Bo', role: 'Editor' }, { provider: 'codex', name: 'Cy', role: 'Producer' }] });
+  const [a, b, c] = r.seats, last = () => r.transcript.at(-1).text;
+  script = (o) => (nameIn(o) === 'Ada' ? 'Blocked. [[ASK: Is the Friday deadline cleared for the hallway scene?]]' : 'Fine.');
+  await engine.giveFloor(r.id, a.id);
+  await engine.giveFloor(r.id, a.id);
+  check('a question that is already waiting is not put to the chair twice', r.asks.length === 1);
+  script = () => 'Understood.';
+  await engine.say(r.id, '@Ada Yes, Friday is cleared.');
+  check("the chair's answer becomes a numbered ruling with its question", r.rulings.length === 1 && r.rulings[0].n === 1 && /Friday deadline/.test(r.rulings[0].asks[0].text));
+  calls = []; script = () => 'Hm. [[ASK: Is the Friday deadline cleared for the hallway scene?]]';
+  await engine.giveFloor(r.id, b.id);
+  check('every seat is given the rulings, and told they are hypothetical in a test run', /ruling 1\. Asked: .*Friday deadline.*Yes, Friday is cleared/.test(calls[0].prompt) && /TEST RUN/.test(calls[0].prompt) && /hypothetical: this is a test run/.test(calls[0].prompt));
+  check('a question a ruling already answers does not go to the chair again', !r.asks.some((x) => x.open) && r.transcript.some((x) => x.event === 'ruled' && /Ruling 1/.test(x.text)));
+  script = () => 'Hm. [[ASK: Is the Friday deadline cleared for the hallway scene now that the venue has withdrawn its permission?]]';
+  await engine.giveFloor(r.id, b.id);
+  check('the same question with something new in it does', r.asks.filter((x) => x.open).length === 1);
+  engine.patchMeeting(r.id, { ruling: { id: r.rulings[0].id, text: 'Friday stands after all.' } });
+  calls = []; script = () => 'Ok.'; await engine.giveFloor(r.id, c.id);
+  check('a replaced ruling is no longer given to seats, and stays in the record', /ruling 2\..*Friday stands/.test(calls[0].prompt) && !/ruling 1\./.test(calls[0].prompt) && r.rulings.length === 2);
+
+  await engine.say(r.id, '@Ada OK, next item. What do we need?');
+  check('“Next item” from the chair moves the agenda', r.agenda[0].done && !r.agenda[1].done);
+  await engine.say(r.id, "@Ada Let's move on to item 4.");
+  check('so does “move on to item 4”', r.agenda[2].done && !r.agenda[3].done);
+  await engine.say(r.id, "@Ada Don't move on yet. Move on from the joke in line two.");
+  await engine.say(r.id, '@Ada Item 4 is weak.');
+  check('other sentences about moving on do not', !r.agenda[3].done);
+
+  engine.patchSeat(r.id, a.id, { build: true });
+  check('turning building on is said in the room', /Ada can now create and change files/.test(last()));
+  engine.patchSeat(r.id, a.id, { build: false });
+  check('and turning it off', /Ada can no longer change project files/.test(last()));
+  calls = []; await engine.giveFloor(r.id, b.id, 'Fix the script.', { build: true });
+  check('files can be opened for one piece of work only', calls[0].files === 'write' && /READ and WRITE/.test(calls[0].prompt) && !b.build);
+  calls = []; await engine.giveFloor(r.id, b.id);
+  check('the next turn is read-only again', calls[0].files === 'read');
+  check('assigned work gets at least ten minutes', await (async () => { calls = []; await engine.giveFloor(r.id, a.id, 'Audit it.'); return calls[0].timeoutMs === 600000; })(), String(calls[0]?.timeoutMs));
+
+  const askReal = engine.ask; let n = 0;
+  engine.ask = async (o) => { calls.push(o); return n++ ? { ok: true, text: 'Back again.', ms: 1 } : { ok: false, kind: 'failed', reason: 'memory', error: 'out of memory' }; };
+  calls = []; await engine.giveFloor(r.id, a.id);
+  check('an app that ran out of memory is tried once more by itself', calls.length === 2 && /Back again/.test(last()) && !r.transcript.some((x) => x.kind === 'error'));
+  engine.ask = async (o) => { calls.push(o); return { ok: false, kind: 'timeout', error: 'did not answer within 600s' }; };
+  await engine.giveFloor(r.id, a.id, 'Audit all of it.');
+  const slow = r.transcript.findLast((x) => x.retry);
+  calls = []; engine.ask = async (o) => { calls.push(o); return { ok: true, text: `Part one. ${'word '.repeat(60)}`, ms: 1 }; };
+  const before = r.tasks.at(-1).status; await engine.retry(r.id, slow.id);
+  check('Retry after running out of time gives twice as long and asks for parts', calls[0].timeoutMs === 1200000 && /Work in parts/.test(calls[0].prompt) && before === 'missing' && r.tasks.at(-1).status === 'delivered', String(calls[0]?.timeoutMs));
+
+  engine.ask = async () => ({ ok: false, kind: 'failed', reason: 'credits', error: 'out of credits' });
+  await engine.giveFloor(r.id, b.id);
+  check('an app that has run out is reported with every seat on it', JSON.stringify(engine.appsOut(r).map((x) => [x.provider, x.reason, x.seats.length])) === '[["codex","credits",2]]');
+  engine.ask = askReal; calls = [];
+  await engine.moveSeats(r.id, 'codex', 'claude');
+  check('all its seats move at once, without asking the app that failed', b.provider === 'claude' && c.provider === 'claude' && b.handoff.source === 'record' && !calls.length && !engine.appsOut(r).length);
+
+  let release; script = (o) => (nameIn(o) === 'Ada' ? new Promise((res) => { release = () => res('Finished my turn. @Bo over to you.'); }) : 'Should not run.');
+  const going = engine.giveFloor(r.id, a.id); while (!release) await new Promise((res) => setTimeout(res, 5));
+  const waiting = engine.giveFloor(r.id, a.id, 'Then this.');
+  engine.hold(r.id); calls = []; release(); await Promise.all([going, waiting]);
+  check('Pause lets the running turn finish and starts nothing else', r.transcript.some((x) => /Finished my turn/.test(x.text)) && !calls.length && r.paused?.reason === 'chair' && r.tasks.at(-1).status === 'missing');
+
+  script = (o) => (nameIn(o) === 'Ada' ? 'I hold my vote in reserve for a deadlock.' : nameIn(o) === 'Bo' ? 'For. [[VOTE: 1]]' : 'I like tea.');
+  await engine.vote(r.id, { question: 'Lock?', options: ['Aye', 'No'] });
+  check('an abstention is not called spoiled, and a spoiled ballot shows what was said', r.votes[0].result.abstained === 1 && r.votes[0].result.spoiled === 1 && r.transcript.some((x) => x.kind === 'ballot' && /I like tea\.[\s\S]*spoiled \(no choice/.test(x.text)), r.votes[0].text);
+  script = () => 'Fine. [[PASS]]';
+  await engine.adjourn(r.id);
+  check('adjourning names the assigned work that never arrived', r.transcript.some((x) => x.event === 'missing' && /Then this/.test(x.text)));
+  await engine.convene(r.id, { seatIds: [a.id], rollcall: false });
+  check('a meeting can be resumed with only some seats', !a.muted && b.muted && c.muted && r.status === 'open');
+  const copy = engine.importMeeting(JSON.parse(JSON.stringify(r)));
+  check('rulings survive an export and import', copy.rulings.length === r.rulings.length && copy.seats.some((s) => s.id === copy.rulings[0].asks[0].from) && copy.settings.testRun);
+  calls = []; script = () => 'Fine. [[PASS]]';
+}
+
 // ---- persona library and sigils
 const ready = readyPersonas();
 const stock = ready.filter((p) => p.kind && p.kind !== 'custom');

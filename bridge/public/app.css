@@ -442,7 +442,7 @@ details.files li { padding: 2px 0; overflow-wrap: anywhere; }
 .needs .need .grow { min-width: 12em; }
 .needs b.why { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
 .statusbar .appwarn { color: var(--warn); cursor: pointer; background: none; border: 0; padding: 0; font: inherit; min-height: 0; text-decoration: underline dotted; }
-.statusbar .needwarn { color: var(--warn); font-weight: 600; }
+.needwarn { color: var(--warn); font-weight: 600; }
 .flip-head { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .flip-head select { flex: 1; min-width: 0; }
 .flip-sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.75rem; color: var(--muted); margin-bottom: 6px; }
@@ -496,3 +496,11 @@ details.files li { padding: 2px 0; overflow-wrap: anywhere; }
 
 /* a wide dialog is as wide as what it holds */
 @media (min-width: 701px) { dialog:has(> .dlg.wide) { max-width: min(860px, 94vw); } }
+
+/* resuming with some of the seats, and assigned work that has not arrived */
+.seatpick { display: grid; gap: 4px; max-height: 40vh; overflow: auto; }
+.missing { margin: 0; padding-left: 18px; max-height: 30vh; overflow: auto; }
+.task { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 0.85rem; }
+.task .grow small { display: block; }
+.need select { flex: none; width: auto; max-width: 160px; }
+.check.wrap { white-space: normal; }

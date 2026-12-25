@@ -106,6 +106,23 @@ try {
   await page.screenshot({ path: path.join(tmp, 'blocked.png'), fullPage: true });
   const refusedPost = await api('meetings', { styleId: 'blank', title: 'Sneak', chair: { name: 'Dan' }, seats: [{ provider: 'claude', name: 'Ada' }] });
   check('no meeting can be started around the check', refusedPost.status === 409 && /not signed in/.test(refusedPost.error), refusedPost.error);
+  // an app that is out of credits blocks it too, even when it answered a moment ago
+  const plain = path.join(tmp, 'plain'), ask1 = { apps: [{ provider: 'codex', build: true }], workspace: plain };
+  fs.mkdirSync(plain);
+  const fine = await api('ready', ask1);
+  on('codex.spent');
+  const n = calls().length;
+  const cached = await api('ready', ask1);
+  const rich = await api('meetings', { styleId: 'blank', title: 'Rich', chair: { name: 'Dan' }, seats: [{ provider: 'codex', name: 'Bo' }] });
+  await meeting(rich.id, (m) => m.transcript.some((x) => x.kind === 'error' && /has run out of credits/.test(x.text)));
+  const n1 = calls().length;
+  const broke = await api('ready', ask1);
+  const brokePost = await api('meetings', { styleId: 'blank', title: 'Broke', chair: { name: 'Dan' }, seats: [{ provider: 'codex', name: 'Bo' }] });
+  check('an app that is out of credits blocks Convene, with the fix, after one call', !broke.ok && broke.apps[0].reason === 'credits' && /has run out of credits/.test(broke.apps[0].error) && calls().length === n1 + 1 && brokePost.status === 409, `${calls().length - n1} call(s), ${brokePost.status}: ${broke.apps[0].error}`);
+  check('its answer from before it ran out no longer counts', fine.ok && cached.ok && n1 > n);
+  off('codex.spent');
+  const again = await api('ready', ask1);
+  check('and it is ready again once there are credits, without a restart', again.ok && (await api('state')).health.codex.ok === true, again.apps[0].error || '');
   check('the home page no longer shows the app as connected', (await api('state')).health.claude.ok === false);
   off('claude.signedout');
   await page.click('#readyAgain');
@@ -254,15 +271,52 @@ try {
   await meeting(id, (x) => !x.busy);
 
   // ---- the end
+  const refusal = await fetch(`${BASE}/api/meetings/${id}/adjourn`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: '{}' });
+  check('a meeting with assigned work still missing does not adjourn unasked', refusal.status === 409 && /not arrived/.test((await refusal.json()).error) && (await api(`meetings/${id}`)).status === 'open');
+  await page.click('.tab[data-tab="work"]');
+  check('the Work tab shows what never arrived, and why', /Assigned:\s*HANGTEST keep thinking/.test(await text('#pane')) && /not delivered/.test(await text('#pane')) && !!(await page.$('#pane [data-reassign]')), (await text('#pane')).replace(/\n/g, ' ').slice(0, 400));
   await page.click('#endBtn');
+  const ending = await text('#endDlg');
+  check('Adjourn says what it does before it starts', /Queued turns stop/.test(ending));
+  check('Adjourn lists the assigned work that never arrived', /has not arrived/.test(ending) && /HANGTEST/.test(ending) && /Adjourn anyway/.test(ending), ending.replace(/\n/g, ' '));
+  await page.screenshot({ path: path.join(tmp, 'adjourn.png') });
+  await page.click('#endOk');
   m = await meeting(id, (x) => x.status === 'adjourned');
-  check('Adjourn says what it does before it starts', /Queued turns stop/.test(dialogs.at(-1)));
   check('the closing note says where the full record is', m.transcript.at(-1).text.includes(root) && /pickup notes/i.test(m.transcript.at(-1).text), m.transcript.at(-1).text);
   const minutes = fs.readFileSync(path.join(root, 'minutes.md'), 'utf8');
   const decisions = fs.readFileSync(path.join(root, 'decisions.md'), 'utf8');
   check('the record in the project folder is complete', /Lock the script\?/.test(decisions) && /\*\*Gemini:\*\* absent/.test(decisions) && (fs.readFileSync(path.join(root, 'pickups.md'), 'utf8').match(/^## /gm) || []).length === 3 && /Pickup:/.test(minutes));
   check('files the seats built themselves are not written out a second time', !files(root).some((f) => /\.txt/.test(f)) && /and 1 delivery\)/.test(m.transcript.at(-1).text), files(root).join(', '));
   check('the superseded version is kept apart', files(root).some((f) => /^assets\/_superseded\/.*Scene 1_v1\.md$/.test(f)), files(root).join(', '));
+  check('the record has a manifest of current versions, and the transcript on its own', /\| \d+ \| Scene 1 \|/.test(fs.readFileSync(path.join(root, 'manifest.md'), 'utf8')) && /Assigned but not delivered[\s\S]*HANGTEST/.test(fs.readFileSync(path.join(root, 'manifest.md'), 'utf8')) && /## Transcript/.test(fs.readFileSync(path.join(root, 'transcript.md'), 'utf8')) && !/## Transcript/.test(minutes));
+  // ---- coming back with some of the seats, rulings, and an app that has run out
+  await page.click('#resumeBtn');
+  await page.screenshot({ path: path.join(tmp, 'resume.png') });
+  await page.click('#resumeNone');
+  check('Resume needs at least one seat', await page.$eval('#resumeOk', (b) => b.disabled));
+  const claudeSeat = m.seats.find((s) => s.provider === 'claude'), codexSeat = m.seats.find((s) => s.provider === 'codex');
+  await page.check(`#resumeSeats input[value="${claudeSeat.id}"]`);
+  await page.check(`#resumeSeats input[value="${codexSeat.id}"]`);
+  await page.uncheck('#resumeDlg [name=rollcall]');
+  await page.click('#resumeOk');
+  m = await meeting(id, (x) => x.status === 'open' && !x.busy);
+  check('Resume brings back only the seats chosen, and skips the roll call when asked', m.seats.filter((s) => !s.muted).length === 2 && /without a roll call/.test(m.transcript.at(-1).text), m.transcript.at(-1).text);
+  await page.click('.tab[data-tab="rulings"]');
+  await page.fill('#newRuling', 'The hero is never late.');
+  await page.click('#addRuling');
+  await has('#pane', /Ruling 1/);
+  check('a ruling can be recorded on the Rulings tab', /The hero is never late/.test(await text('#pane')));
+  await page.screenshot({ path: path.join(tmp, 'rulings.png') });
+  on('codex.spent');
+  await api(`meetings/${id}/floor`, { seatId: codexSeat.id, extra: 'Write it' });
+  await has('#needs', /is out of credits/);
+  check('the room says which app has run out, and offers to move its seats', /Codex.* is out of credits/i.test(await text('#needs')) && !!(await page.$('#needs [data-moveseats="codex"]')), (await text('#needs')).replace(/\n/g, ' '));
+  await page.screenshot({ path: path.join(tmp, 'out.png') });
+  await page.selectOption('#needs [data-moveto="codex"]', 'claude');
+  await page.click('#needs [data-moveseats="codex"]');
+  m = await meeting(id, (x) => !x.seats.some((s) => s.provider === 'codex') && !x.busy);
+  off('codex.spent');
+  check('one press moves them all, with a handoff note', m.seats.find((s) => s.id === codexSeat.id).handoff?.source === 'record' && !m.appsOut.length && /Moved \d+ seat/.test(m.transcript.at(-1).text), m.transcript.at(-1).text);
   check('no check files are left anywhere in the project', !files(cloud).some((f) => /conclave-check/.test(f)));
 
   // ---- phones

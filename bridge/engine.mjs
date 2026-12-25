@@ -3,14 +3,14 @@
 // briefing, the meeting so far and what is asked now, and returns one answer or one clear error.
 import path from 'node:path';
 import fs from 'node:fs';
-import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, buildHandoffPrompt, SUMMARY_THRESHOLD, cannotWork, listCap } from '../lib/protocol.js';
+import { buildBriefing, formatDigestLines, LEADS, wordBudget, countWords, parseTags, parseBallot, tally, resultText, buildSummaryPrompt, buildPickupPrompt, buildHandoffPrompt, SUMMARY_THRESHOLD, cannotWork, listCap, splitDeliveries, assetPath } from '../lib/protocol.js';
 import { getStyle, STYLES } from '../lib/styles.js';
 import { getPersona } from '../lib/personas.js';
 import { ask, canBuild, PROVIDERS } from './providers.mjs';
 import { resolveBin, runCli } from './spawn.mjs';
 import { minutesMarkdown } from './minutes.mjs';
 import { syncFolders, SKIP_DIRS } from './worksync.mjs';
-import { assetFiles, bundleFiles, meetingFolder, writeFiles } from './bundle.mjs';
+import { assetFiles, bundleFiles, meetingFolder, safeName, undelivered, writeFiles } from './bundle.mjs';
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|json|html?|xml|ya?ml|js|mjs|ts|tsx|jsx|py|cs|cpp|c|h|java|go|rs|gd|lua|ini|toml|log|rtf|tex|fountain)$/i;
 const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
@@ -26,7 +26,13 @@ const EXTRA_LEADS = {
 };
 const MAX_AUTO_ROUNDS = 20;
 const AT_ONCE = 4; // AI apps started together when every seat is asked: each can need most of a gigabyte of memory
+const NOTE_WORDS = 40; // a facilitator's message shorter than this, with an asset tag, is a note about the log
 const DELIVERY_WORDS = 30; // a shorter message that logs an asset is naming a piece of work, not delivering it
+const ASSIGN_MINUTES = 10; // the least time assigned work gets, when the chair does not set one
+// a reply that says it could not do the work is an answer, not the delivery
+const BLOCKED_RE = /\b(?:I(?:['’]m| am) (?:blocked|unable|not able)|I (?:cannot|can['’]?t|can not|could not|couldn['’]?t) (?:deliver|complete|open|read|access|finish|produce))\b/i;
+// the chair moving the agenda on in so many words, at the start of a message: "Next item", "OK, move on to item 5"
+const MOVE_ON_RE = /^(?:(?:ok(?:ay)?|right|good|great|thanks|please|let['’]?s|now|we can)[,.!]?\s+)*(?:next (?:agenda )?item(?=\s*(?:$|[.,!:;\n]|now\b|please\b))|(?:move|go) on(?: to (?:the )?next(?: (?:agenda )?item)?)?(?=\s*(?:$|[.,!:;\n]|now\b|please\b))|(?:(?:move|go) (?:on )?|on )to (?:agenda )?item (\d+)\b)/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Where seats work: the project folder, or the copy of it on this PC when an app's sandbox cannot use it. */
 const workingFolder = (m) => m.workCopy?.dir || m.workspace || null;
@@ -53,6 +59,36 @@ export function sameItem(a, b) {
   if (A.size < 2 || B.size < 2) return norm(a) === norm(b);
   let n = 0; for (const w of A) if (B.has(w)) n++;
   return n / Math.min(A.size, B.size) >= 0.8;
+}
+
+/** The same question put again. Stricter than sameItem: a question with something new in it goes through. */
+function sameAsk(a, b) {
+  const A = keyWords(a), B = keyWords(b);
+  if (A.size < 2 || B.size < 2) return norm(a) === norm(b);
+  let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n / Math.max(A.size, B.size) >= 0.7;
+}
+
+// ---------------------------------------------------------------- the chair's rulings
+
+/** Rulings in force: one that was replaced no longer counts. */
+export const rulingsNow = (m) => (m.rulings || []).filter((r) => !m.rulings.some((x) => x.replaces === r.id));
+
+function addRuling(m, r) {
+  const full = { id: uid('r'), n: Math.max(0, ...m.rulings.map((x) => x.n)) + 1, ts: Date.now(), asks: [], ...r, text: String(r.text).trim().slice(0, 4000) };
+  m.rulings.push(full);
+  return full;
+}
+
+/** Meetings saved before rulings were kept: the chair's answers to what seats asked. */
+function rulingsFromAsks(m) {
+  m.rulings = [];
+  for (const a of m.asks || []) {
+    const x = a.answerId && m.transcript.find((t) => t.id === a.answerId);
+    if (!x) continue;
+    const had = m.rulings.find((r) => r.msgId === x.id), ask = { from: a.from, text: a.text };
+    if (had) had.asks.push(ask); else addRuling(m, { text: x.text, msgId: x.id, ts: x.ts, asks: [ask] });
+  }
 }
 
 /** Seats named with @Name in a piece of text, earliest first. A longer name wins over a shorter one inside it (@Briar Patch is not @Briar). */
@@ -84,7 +120,8 @@ function fromCopy(m, text) {
 
 // ---------------------------------------------------------------- the asset log
 
-const titleKey = (t = '') => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// "Price note v2 (clean)" is a new version of "Price note", not another piece
+const titleKey = (t = '') => String(t).toLowerCase().replace(/(\S)[\s_(–—-]+v(?:ersion)?[ .]?\d+\b.*$/u, '$1').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /**
  * The message a piece of work was delivered in, when the one that logs it may only name it: a long message
@@ -122,6 +159,8 @@ function carrierOf(m, seat, title, msg) {
   return src && countWords(src.text) >= 2 * countWords(msg.text) ? src : msg;
 }
 
+/** A reply that opens by saying the work could not be done. */
+const blocked = (text) => BLOCKED_RE.test(String(text).slice(0, 300));
 const inLog = (m, msg) => m.assets.some((a) => (a.versions || []).some((v) => v.msgId === msg.id));
 
 /**
@@ -131,27 +170,36 @@ const inLog = (m, msg) => m.assets.some((a) => (a.versions || []).some((v) => v.
 export function logAsset(m, seat, title, msg) {
   title = String(title).replace(/\s+/g, ' ').trim().slice(0, 200);
   const key = titleKey(title) || title;
+  const part = splitDeliveries(msg.raw || '', DELIVERY_WORDS)?.get(title) || null;
+  // the facilitator naming a piece another seat has delivered is keeping the log, not delivering it again
+  if (seat.facilitator && !part && !msg.assigned && !msg.changed?.length) {
+    const theirs = m.assets.find((a) => a.from !== seat.id && (titleKey(a.title) || a.title) === key);
+    if (theirs && countWords(msg.text) < Math.max(DELIVERY_WORDS, (theirs.words || 0) / 3)) return null;
+  }
   const find = (from) => m.assets.find((a) => a.from === from && (titleKey(a.title) || a.title) === key);
   let src = msg, a = find(seat.id);
   // named again in a message far too short to be a new version of it: it is in the log already
   if (a && !msg.assigned && !msg.changed?.length && countWords(msg.text) < (a.words || 0) / 3) return null;
-  if (!a) {
+  if (!a && !part) {
     src = carrierOf(m, seat, title, msg);
     if (src !== msg) {
       // a note about a piece that is in the log already, perhaps under a fuller name
       if (inLog(m, src)) return null;
       a = find(src.from);
-    }
+    } else if (seat.facilitator && !msg.assigned && !msg.changed?.length && countWords(msg.text) < NOTE_WORDS) return null; // a status line, with no delivery behind it
   }
-  const v = { msgId: src.id, words: countWords(src.text), ts: src.ts };
+  const v = { msgId: src.id, words: countWords(part || src.text), ts: src.ts, ...(part ? { text: part } : {}) };
   if (a) {
     if (a.versions.some((x) => x.msgId === v.msgId)) return null;
     a.versions.push(v);
   } else {
-    a = { id: uid('f'), title, from: src.from, versions: [v], ...(src.from !== seat.id ? { loggedBy: seat.id } : {}) };
+    // a title that brings its own number is not given another, unless that name is taken
+    const plain = /^\d/.test(title) && !m.assets.some((x) => safeName(x.title).toLowerCase() === safeName(title).toLowerCase());
+    a = { id: uid('f'), title, from: src.from, ...(plain ? { plain } : {}), versions: [v], ...(src.from !== seat.id ? { loggedBy: seat.id } : {}) };
     m.assets.push(a);
   }
-  return Object.assign(a, v);
+  const { text, ...shown } = v;
+  return Object.assign(a, shown);
 }
 
 /** Older meetings logged every tag as its own asset: fold repeats into versions and point each at its text. */
@@ -180,6 +228,9 @@ export function ensureMeeting(m) {
     m.page = m.pages[0]?.id || null;
   }
   if (!Array.isArray(m.asks)) m.asks = [];
+  if (!Array.isArray(m.tasks)) m.tasks = [];
+  if (!Array.isArray(m.transcript)) m.transcript = [];
+  if (!Array.isArray(m.rulings)) rulingsFromAsks(m);
   if (!m.fileNotes || typeof m.fileNotes !== 'object') m.fileNotes = {};
   if (m.settings && m.settings.autoRounds === undefined) m.settings.autoRounds = 1;
   agendaNow(m);
@@ -294,6 +345,8 @@ function stewardLines(m) {
   return L;
 }
 
+const short = (t, n) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
+
 function context(m, seat) {
   // a seat on an app that cannot build is briefed as read-only, whatever its Can build setting
   const L = [buildBriefing(m, canBuild(seat.provider) ? seat : { ...seat, build: false }, { stateless: true, workspace: workingFolder(m) }), ''];
@@ -313,6 +366,15 @@ function context(m, seat) {
   // who cannot take work, so nobody hands it to them
   const out = m.seats.filter((s) => s.id !== seat.id && !s.removed).map((s) => ({ s, why: cannotWork(m, s) })).filter((x) => x.why);
   if (out.length) L.push(`Cannot take work right now: ${out.map(({ s, why }) => `${s.name} (${why})`).join(', ')}. Don't assign them anything or wait on them.`, '');
+  const ruled = rulingsNow(m);
+  if (ruled.length) {
+    L.push("## The chair's rulings", `These are settled${m.settings.testRun ? ' (hypothetical: this is a test run)' : ''}. Follow them, and don't ask for them again. If something has changed since, say what changed when you ask.`);
+    if (ruled.length > 40) L.push(`(The latest 40 of ${ruled.length}.)`);
+    for (const r of ruled.slice(-40)) L.push(`  ruling ${r.n}. ${r.asks[0] ? `Asked: ${short(r.asks[0].text, 200)} → ` : ''}${short(r.text, 2000)}`);
+    L.push('');
+  }
+  const saved = m.assets.map((a) => ({ a, p: assetPath(m, a) })).filter(({ p }) => p);
+  if (saved.length) L.push(`Deliveries saved in the project folder (current versions${saved.length > 40 ? ', latest 40' : ''}). Messages below are trimmed, so open the file and read all of it before you check, quote or approve a piece:`, ...saved.slice(-40).map(({ a, p }) => `  - “${short(a.title, 120)}” by ${m.seats.find((s) => s.id === a.from)?.name || 'a seat'}: ${p}`), '');
   if (seat.facilitator) L.push(...stewardLines(m));
   const mine = m.actions.map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => !a.done && a.owner === seat.id);
   if (mine.length && !seat.facilitator) L.push('Your open actions:', ...mine.map(({ a, n }) => `  action ${n}. ${a.text}`), '');
@@ -336,6 +398,8 @@ export function turnPrompt(m, seat, reason, ctx = {}) {
   const lead = (EXTRA_LEADS[reason] || LEADS[reason] || LEADS.floor)(m, seat, ctx);
   const L = [context(m, seat), '', '## Your turn now', `➤ ${lead}`];
   if (ctx.extra) L.push(ctx.extra);
+  if (ctx.slow) L.push('Your last attempt ran out of time. Work in parts: finish the most important part completely in this reply, then say exactly what is left and which part comes next.');
+  if (reason === 'assign' && !(seat.build && canBuild(seat.provider) && m.workspace)) L.push('Put [[ASSET: title]] on a line of its own directly above the piece. If you deliver several pieces, give each its own tag directly above it. If you cannot do the work, say what is missing instead.');
   if (reason !== 'rollcall') {
     if (seat.facilitator) L.push('Facilitator: end your reply with [[BOARD: …]] to update the whiteboard.');
     if (seat.repeats >= 1) L.push('Note: your last reply repeated your previous one word for word. Say something new, or reply [[PASS]].');
@@ -361,7 +425,7 @@ function ballotPrompt(m, seat, vote) {
     open: 'This is an OPEN vote: votes are revealed together once everyone has voted.',
   }[vote.visibility];
   return [context(m, seat), '', `## 🗳 BALLOT: ${vote.question}`, ...vote.options.map((o, i) => `  ${i + 1}. ${o}`), '', methodHelp, vis,
-    'Reply with one or two sentences of reasoning, then the [[VOTE: …]] tag. Nothing else.'].join('\n');
+    'Reply with one or two sentences of reasoning, then the [[VOTE: …]] tag. To take part without choosing, write [[VOTE: abstain]]. Nothing else.'].join('\n');
 }
 
 // ---------------------------------------------------------------- demo seat (no AI)
@@ -387,6 +451,7 @@ export function publicMeeting(m, extra = {}) {
   return {
     ...shown,
     docs: (m.docs || []).map(({ content, ...d }) => ({ ...d, chars: content ? content.length : 0 })),
+    assets: m.assets.map((a) => (a.versions?.some((v) => v.text) ? { ...a, versions: a.versions.map(({ text, ...v }) => v) } : a)),
     transcript: m.transcript.map(({ raw, tags, ...x }) => x),
     seats: m.seats.map(({ lastNorm, ...s }) => s),
     ...extra,
@@ -418,6 +483,7 @@ export class Engine {
       // the save folder can be shared between PCs, so the working copy's place is worked out on each one
       if (m.workCopy) Object.assign(m.workCopy, this.copyPlace(m));
       ensureMeeting(m);
+      for (const t of m.tasks) if (t.status === 'open') Object.assign(t, { status: 'missing', why: 'Conclave Studio was closed before it finished' });
       this.meetings.set(m.id, m);
     }
   }
@@ -458,6 +524,7 @@ export class Engine {
     const now = agendaNow(m);
     return publicMeeting(m, {
       busy: this.busy.get(m.id) || 0, saveError: this.store.lastError || null,
+      appsOut: this.appsOut(m), undelivered: undelivered(m).map((t) => t.id),
       facilIssue: facilitatorIssue(m), listCap: listCap(m),
       itemNow: now ? { id: now.cur.id, n: now.n, msgs: now.msgs, limit: now.limit } : null,
     });
@@ -516,6 +583,29 @@ export class Engine {
     return n;
   }
 
+  /**
+   * Pause: turns that are running finish and are kept, and nothing new starts until the chair says so.
+   * Stop, by contrast, cancels them.
+   */
+  hold(id) {
+    const m = this.need(id);
+    if (m.status !== 'open') throw Object.assign(new Error('This meeting is not running'), { status: 409 });
+    if (this.votesIn(m).length) throw Object.assign(new Error('A vote is open. Let it finish or press Close vote now, then pause.'), { status: 409 });
+    this.epochs.set(m.id, this.ep(m) + 1);
+    const mid = m.seats.filter((s) => s.status === 'thinking').map((s) => s.name);
+    const text = `Paused by ${m.chair.name}.${mid.length ? ` ${mid.join(', ')} ${mid.length === 1 ? 'finishes the turn it is' : 'finish the turns they are'} on.` : ''} Nothing else starts until you press Keep going or send a message.`;
+    m.paused = { reason: 'chair', text, ts: Date.now() };
+    this.note(m, text, { event: 'paused' });
+    return mid.length;
+  }
+
+  /** Apps that have run out of credits or hit a limit, and the seats waiting on each. */
+  appsOut(m) {
+    const out = new Map();
+    for (const s of m.seats) if (!s.removed && s.outOf) out.set(s.provider, s.outOf);
+    return [...out].map(([provider, reason]) => ({ provider, app: appName(provider), reason, seats: m.seats.filter((s) => !s.removed && s.provider === provider).map((s) => s.name) }));
+  }
+
   // ---- create / import
 
   create(spec) {
@@ -533,8 +623,8 @@ export class Engine {
       settings: { floor: spec.settings?.floor || style.floor || 'round', crossCap: Number(spec.settings?.crossCap ?? 3), maxWords: Number(spec.settings?.maxWords || 80), extraRules: spec.settings?.extraRules || '',
         timeBoxMin: Number(spec.settings?.timeBoxMin ?? style.timeBoxMin ?? 0) || 0, voteThreshold: Number(spec.settings?.voteThreshold ?? style.voteRule?.threshold ?? 0) || 0,
         autoRounds: Math.max(1, Math.min(MAX_AUTO_ROUNDS, Number(spec.settings?.autoRounds ?? 1) || 1)),
-        listCap: Math.max(0, Math.min(200, Number(spec.settings?.listCap) || 0)), geminiTrust: spec.settings?.geminiTrust !== false },
-      transcript: [], board: '', pages: [], page: null, asks: [], fileNotes: {}, list: [], actions: [], motions: [], votes: [], assets: [], hands: [], statusLine: '', progress: null, checkpoints: 0,
+        listCap: Math.max(0, Math.min(200, Number(spec.settings?.listCap) || 0)), geminiTrust: spec.settings?.geminiTrust !== false, testRun: !!spec.settings?.testRun },
+      transcript: [], board: '', pages: [], page: null, asks: [], rulings: [], tasks: [], fileNotes: {}, list: [], actions: [], motions: [], votes: [], assets: [], hands: [], statusLine: '', progress: null, checkpoints: 0,
     };
     // one page per agenda item to start, with the first one on top
     if (m.agenda.length) { m.pages = [{ id: uid('p'), title: m.agenda[0].text, text: '', ts: Date.now(), by: null }]; m.page = m.pages[0].id; }
@@ -773,7 +863,9 @@ export class Engine {
       chair: data.chair || { name: 'Chair', title: 'Chair' }, seats,
       docs: (data.docs || []).filter((d) => d.kind === 'text' || d.kind === 'link' || d.text).map((d) => ({ id: uid('d'), kind: d.kind === 'link' ? 'link' : 'text', name: d.name, content: d.content || d.text || '', url: d.url || '' })),
       settings: { floor: data.settings?.floor || 'round', crossCap: data.settings?.crossCap ?? 3, maxWords: data.settings?.maxWords || 80, extraRules: data.settings?.extraRules || '', timeBoxMin: data.settings?.timeBoxMin || 0, voteThreshold: data.settings?.voteThreshold || 0,
-        listCap: Math.max(0, Math.min(200, Number(data.settings?.listCap) || 0)), geminiTrust: data.settings?.geminiTrust !== false },
+        listCap: Math.max(0, Math.min(200, Number(data.settings?.listCap) || 0)), geminiTrust: data.settings?.geminiTrust !== false, testRun: !!data.settings?.testRun },
+      ...(Array.isArray(data.rulings) ? { rulings: data.rulings.map((r) => ({ ...r, asks: (r.asks || []).map((a) => ({ ...a, from: from(a.from) || 'chair' })) })) } : {}),
+      tasks: (data.tasks || []).map((t) => ({ ...t, seatId: from(t.seatId) })).filter((t) => t.seatId),
       transcript, board: data.board || '', list: items, actions, motions: data.motions || [], votes: (data.votes || []).filter((v) => v.result).map((v) => ({ ...v, ballots: [] })),
       assets: (data.assets || []).map(({ file, ...a }) => ({ ...a, from: from(a.from) || 'chair', ...(a.loggedBy ? { loggedBy: from(a.loggedBy) } : {}) })), hands: [], importedFrom: data.id || null,
       workspace: data.workspace || null, statusLine: data.statusLine || '', progress: data.progress ?? null, checkpoints: 0,
@@ -811,7 +903,7 @@ export class Engine {
     }
   }
 
-  callOnce(m, seat, prompt, { build = false, ep, purpose = 'turn', gate = null, onStart = null }) {
+  callOnce(m, seat, prompt, { build = false, ep, purpose = 'turn', gate = null, onStart = null, minutes = 0, slow = 0 }) {
     const k = this.key(m, seat);
     const prev = this.chains.get(k) || Promise.resolve();
     const run = prev.catch(() => {}).then(async () => {
@@ -825,20 +917,25 @@ export class Engine {
       seat.status = 'thinking'; seat.since = Date.now(); seat.lastError = null; seat.working = build ? 'build' : purpose;
       this.changed(m);
       const cfg = this.config.get();
-      const timeoutMs = ((build ? cfg.buildTimeoutSec || 1200 : cfg.timeoutSec || 240)) * 1000;
+      // a second try after running out of time gets twice as long
+      const timeoutMs = Math.min(build ? 7200 : 3600, Math.max(build ? cfg.buildTimeoutSec || 1200 : cfg.timeoutSec || 240, minutes * 60) * 2 ** slow) * 1000;
       const files = build ? 'write' : m.workspace ? 'read' : 'none';
-      let r, text = '', moved = null, inCopy = false;
+      let r, text = '', moved = null, inCopy = false, again = false;
       try {
         if (m.copyWanted) await this.useWorkCopy(m, m.copyWanted);
         else await this.sync(m); // what changed in the project folder since the last turn
         inCopy = !!m.workCopy;
         text = typeof prompt === 'function' ? prompt() : prompt;
-        r = ac.signal.aborted ? { ok: false, kind: 'cancelled', error: 'Cancelled by the chair' } : await this.ask({
+        const run = () => (ac.signal.aborted ? { ok: false, kind: 'cancelled', error: 'Cancelled by the chair' } : this.ask({
           provider: seat.provider, model: seat.model, prompt: text, timeoutMs, signal: ac.signal, config: cfg, files, trust: m.settings.geminiTrust !== false,
           // a sandbox that cannot use the folder is stopped at its first error, unless a talk turn could still answer
           sandboxStop: build || (!!m.workspace && !inCopy),
           cwd: workingFolder(m) || path.join(this.store.workDir, seat.provider), demo: (p) => this.demo(p, ac.signal),
-        });
+        }));
+        r = await run();
+        // an app that crashed or ran short of memory often starts the second time, once others have finished.
+        // A build turn is not repeated by itself: it may have changed files already.
+        if (!r.ok && !build && ['crash', 'memory'].includes(r.reason) && !ac.signal.aborted) { again = true; await sleep(this.retryWait ?? 3000); r = await run(); }
         if (r.ok && inCopy) r.text = fromCopy(m, r.text);
         if (build) moved = await this.sync(m, seat); // also after a failure: files made before it are still the seat's work
       } catch (e) { r = { ok: false, kind: 'failed', error: String(e.message || e) }; }
@@ -846,10 +943,12 @@ export class Engine {
       if (moved) r.moved = moved.moved;
       if (r.kind === 'sandbox' && m.workspace && !inCopy) r.useCopy = true; // try again in the copy, even if another seat has just started it
       if (!r.ok && r.kind === 'cancelled' && ep !== this.ep(m)) r.stopped = true;
-      this.onCall({ meeting: m.title, meetingId: m.id, seat: seat.name, provider: seat.provider, purpose: build ? 'build' : purpose, files, ok: r.ok, kind: r.kind || null, reason: r.reason || null, ms: r.ms ?? null, error: r.ok ? null : r.error, args: r.args || null, promptChars: text.length, ...(m.workCopy ? { workCopy: true } : {}) });
+      this.onCall({ meeting: m.title, meetingId: m.id, seat: seat.name, provider: seat.provider, purpose: build ? 'build' : purpose, files, ok: r.ok, kind: r.kind || null, reason: r.reason || null, ms: r.ms ?? null, error: r.ok ? null : r.error, args: r.args || null, promptChars: text.length, ...(again ? { secondTry: true } : {}), ...(m.workCopy ? { workCopy: true } : {}) });
       if (r.useCopy) { seat.status = 'idle'; seat.since = null; seat.working = null; this.changed(m); return r; }
       seat.status = r.ok || r.kind === 'cancelled' ? 'idle' : 'error'; seat.since = null; seat.working = null;
       seat.lastError = r.ok || r.kind === 'cancelled' ? null : r.error; seat.lastMs = r.ms;
+      seat.outOf = !r.ok && ['credits', 'limit'].includes(r.reason) ? r.reason : r.kind === 'cancelled' ? seat.outOf || null : null;
+      if (r.ok) for (const s of m.seats) if (s.provider === seat.provider) s.outOf = null; // the app answers again
       if (r.ok) { seat.fails = 0; if (seat.benched) { seat.benched = null; this.note(m, `${seat.name} answered again and is back in the rotation.`); } }
       else if (r.kind !== 'cancelled') {
         r.benchedNow = this.failed(m, seat, r);
@@ -922,20 +1021,33 @@ export class Engine {
 
   async turn(m, seat, reason, ctx, budget = {}) {
     if (budget.ep === undefined) budget.ep = this.ep(m); // the budget is shared by one chair message's whole exchange
-    const t = { m, seat, done: this.takeTurn(m, seat, reason, ctx, budget) };
+    const t = { m, seat, done: this.takeTurn(m, seat, reason, ctx, budget).then((msg) => { if (ctx?.task) this.settle(m, seat, ctx.task, msg); return msg; }) };
     this.turning.add(t);
     try { return await t.done; } finally { this.turning.delete(t); }
+  }
+
+  /** Whether assigned work arrived. Until it does, or the chair drops it, adjourning asks first. */
+  settle(m, seat, id, msg) {
+    const t = m.tasks.find((x) => x.id === id);
+    if (!t || t.status === 'dropped') return;
+    const words = countWords(msg?.text || '');
+    const done = msg && msg.kind !== 'pass' && (msg.changed?.length || inLog(m, msg) || (words >= DELIVERY_WORDS && !blocked(msg.text)));
+    Object.assign(t, done ? { status: 'delivered', msgId: msg.id, why: null }
+      : { status: 'missing', msgId: msg?.id || null, why: !msg ? seat.lastError || 'the turn was stopped' : msg.kind === 'pass' ? 'it passed' : blocked(msg.text) ? 'it said it could not do it' : 'it answered without delivering' });
+    this.changed(m);
   }
 
   async takeTurn(m, seat, reason, ctx, budget) {
     const ep = budget.ep;
     if (ep !== this.ep(m) || m.deleted) return null;
-    const build = !!(seat.build && canBuild(seat.provider) && m.workspace && reason !== 'rollcall');
+    // "may change files" can be given for one piece of work, without turning building on for the seat
+    const as = () => (ctx?.build ? { ...seat, build: true } : seat);
+    const build = !!(as().build && canBuild(seat.provider) && m.workspace && reason !== 'rollcall');
     if (budget.deliver && reason !== 'rollcall') ctx = { ...ctx, deliver: true };
-    const r = await this.call(m, seat, () => turnPrompt(m, seat, reason, ctx), { build, ep, purpose: reason === 'rollcall' ? 'rollcall' : 'turn' });
+    const r = await this.call(m, seat, () => turnPrompt(m, as(), reason, ctx || {}), { build, ep, slow: ctx?.slow || 0, minutes: ctx?.minutes || 0, purpose: reason === 'rollcall' ? 'rollcall' : 'turn' });
     if (!r.ok) {
       if (r.stopped) return null;
-      if (r.kind !== 'cancelled') this.post(m, { from: 'system', kind: 'error', seatId: seat.id, text: `${seat.name}: ${r.error}`, retry: { seatId: seat.id, reason, ctx } });
+      if (r.kind !== 'cancelled') this.post(m, { from: 'system', kind: 'error', seatId: seat.id, text: `${seat.name}: ${r.error}`, retry: { seatId: seat.id, reason, ctx, ...(r.kind === 'timeout' ? { timedOut: true } : {}) } });
       else this.note(m, `${seat.name}'s turn was cancelled.`);
       if (r.benchedNow) this.benchNote(m, seat);
       return null;
@@ -960,10 +1072,12 @@ export class Engine {
     else msg = this.post(m, { from: seat.id, text: clean, raw: text, tags, ms: seat.lastMs, ...changed, ...(reason === 'rollcall' ? { rollcall: true } : {}), ...(reason === 'assign' ? { assigned: true } : {}), ...(late ? { late } : {}) });
     const logged = this.applyTags(m, seat, tags, msg);
     // assigned work is a delivery whether or not the seat remembered the [[ASSET]] tag
-    if (reason === 'assign' && !isPass && !logged.length && !tags.some((t) => t.type === 'ASSET') && !changed.changed && countWords(clean) >= DELIVERY_WORDS) {
-      const heading = (clean.match(/^#{1,3} +(.+)$/m) || [])[1];
-      const task = String(ctx?.extra || '').trim().split('\n')[0];
-      const a = logAsset(m, seat, (heading || (task.length > 70 ? `${task.slice(0, 70).replace(/\s+\S*$/, '')}…` : task) || `Work from ${seat.name}`).replace(/[*_`#]+/g, ''), msg);
+    if (reason === 'assign' && !isPass && !logged.length && !tags.some((t) => t.type === 'ASSET') && !changed.changed && countWords(clean) >= DELIVERY_WORDS && !blocked(clean)) {
+      // named by the task's own [[ASSET: title]], else by its heading. A task's first line is an instruction, not a title.
+      const asked = [...new Set(parseTags(String(ctx?.extra || '')).tags.filter((t) => t.type === 'ASSET' && t.value).map((t) => t.value))];
+      const heading = (clean.match(/^#{1,3} +(.+)$/m) || clean.match(/^\*\*(.{3,90}?)\*\*\s*$/m) || [])[1];
+      const n = m.assets.filter((x) => x.from === seat.id && /^Work from /.test(x.title)).length + 1;
+      const a = logAsset(m, seat, ((asked.length === 1 && asked[0]) || heading || `Work from ${seat.name}${n > 1 ? ` ${n}` : ''}`).replace(/[*_`#]+/g, ''), msg);
       if (a) logged.push(a);
     }
     for (const a of logged) await this.saveAsset(m, a);
@@ -1063,6 +1177,7 @@ export class Engine {
       else if (t.type === 'DID' && t.value) this.setWork(seat, { did: t.value });
       else if (t.type === 'DOING' && t.value) this.setWork(seat, { doing: t.value });
       else if (t.type === 'NEXTUP' && t.value) this.setWork(seat, { next: t.value });
+      else if (t.type === 'ASK' && t.value && this.askedAlready(m, seat, t.value)) continue;
       else if (t.type === 'ASK' && t.value) m.asks.push({ id: uid('q'), from: seat.id, text: t.value.slice(0, 600), ts: Date.now(), open: true, msgId: msg.id });
       else if (t.type === 'DONE' && t.value) this.closeItem(m, seat, t.value);
       else if (t.type === 'FILE' && t.value) {
@@ -1082,6 +1197,28 @@ export class Engine {
       this.note(m, `Still on agenda item ${now.n}, “${now.cur.text}”, after ${now.msgs} messages. The facilitator has been asked to wrap it up and move on.`, { event: 'drift' });
     }
     return logged;
+  }
+
+  /** A question that is already waiting, or that a ruling already answers, does not go to the chair again. */
+  askedAlready(m, seat, text) {
+    const waiting = m.asks.find((a) => a.open && sameAsk(a.text, text));
+    if (waiting) { if (waiting.from !== seat.id) waiting.also = [...new Set([...(waiting.also || []), seat.id])]; return true; }
+    const r = rulingsNow(m).findLast((x) => x.asks.some((a) => sameAsk(a.text, text)));
+    if (!r) return false;
+    this.note(m, `${seat.name} asked something the chair has already ruled on. Ruling ${r.n}: ${short(r.text, 300)} If something has changed, ask again and say what changed.`, { event: 'ruled' });
+    return true;
+  }
+
+  /** The chair's words at the start of a message can move the agenda: "Next item", "Move on to item 5". */
+  chairMoves(m, text) {
+    // "@Facilitator next item" is as good as "Next item"
+    const names = m.seats.map((s) => escRe(s.name)).sort((a, b) => b.length - a.length).join('|');
+    const hit = text.replace(new RegExp(`^(?:@(?:all|everyone|${names})(?!\\w)[,:]?\\s*)+`, 'i'), '').match(MOVE_ON_RE);
+    if (!hit) return;
+    const to = hit[1] ? Number(hit[1]) - 1 : null, at = () => m.agenda.findIndex((a) => !a.done);
+    if (to === null) { this.advance(m, 'chair'); return; }
+    if (to >= m.agenda.length) return;
+    while (at() >= 0 && at() < to) this.advance(m, 'chair');
   }
 
   /** Close the current agenda item and move to the next, with a fresh flipchart page for it. */
@@ -1130,12 +1267,21 @@ export class Engine {
 
   // ---- chair actions
 
-  async convene(id) {
+  /** Open the room, or resume it: with every seat, or only `seatIds` (the others are muted), with or without a roll call. */
+  async convene(id, { seatIds = null, rollcall = true } = {}) {
     const m = this.need(id);
+    const chosen = Array.isArray(seatIds) && m.seats.some((s) => !s.removed && seatIds.includes(s.id)) ? seatIds : null;
     return this.track(m, async () => {
       m.status = 'open';
       if (!m.convenedAt) m.convenedAt = Date.now();
       if (m.settings.timeBoxMin && !m.deadline) m.deadline = Date.now() + m.settings.timeBoxMin * 60000;
+      m.paused = null;
+      if (chosen) {
+        for (const s of m.seats) if (!s.removed) s.muted = !chosen.includes(s.id);
+        const quiet = m.seats.filter((s) => !s.removed && s.muted).map((s) => s.name);
+        if (quiet.length) this.note(m, `${m.chair.name} resumed with ${this.active(m).map((s) => s.name).join(', ')}. Muted for now: ${quiet.join(', ')}. Press Unmute on a seat to bring it back.`);
+      }
+      if (!rollcall) { this.note(m, 'Meeting resumed without a roll call. Send a message or assign work to start.'); return; }
       const seats = this.active(m); // a roll call gives seats that sat out a fresh chance
       const ep = this.ep(m);
       this.note(m, `${m.chair.name} called the meeting to order.${m.deadline ? ` Time box: ${fmtDur(m.deadline - Date.now())}.` : ''} Roll call…`);
@@ -1163,6 +1309,8 @@ export class Engine {
       m.paused = null;
       const said = this.post(m, { from: 'chair', text, raw: text });
       for (const a of asked) a.answerId = said.id;
+      if (asked.length) addRuling(m, { text, msgId: said.id, asks: asked.map((a) => ({ from: a.from, text: a.text })) });
+      this.chairMoves(m, text);
       const before = m.transcript.length;
       const budget = { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) };
       if (DELIVER_RE.test(text)) { budget.deliver = true; this.cannotWrite(m); }
@@ -1287,11 +1435,19 @@ export class Engine {
     this.note(m, 'Recognized-only floor: @mention a participant, or use Give floor, to let someone speak.');
   }
 
-  async giveFloor(id, seatId, extra) {
+  /** Give a seat the floor, or a piece of work. A busy seat starts on it when its current turn ends. */
+  async giveFloor(id, seatId, extra, { build = false, minutes = 0 } = {}) {
     const m = this.need(id);
     const seat = m.seats.find((s) => s.id === seatId);
     if (!seat) return;
-    return this.track(m, () => this.turn(m, seat, extra ? 'assign' : 'floor', extra ? { extra } : {}, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
+    let ctx = {};
+    if (extra) {
+      const task = { id: uid('w'), seatId: seat.id, text: String(extra).trim().slice(0, 2000), ts: Date.now(), status: 'open' };
+      m.tasks.push(task);
+      ctx = { extra, task: task.id, minutes: Math.max(1, Math.min(60, Number(minutes) || ASSIGN_MINUTES)), ...(build ? { build: true } : {}) };
+      if (build) this.note(m, canBuild(seat.provider) && m.workspace ? `${seat.name} may create and change files in the project folder for this piece of work.` : `${seat.name} cannot change files: ${m.workspace ? `${appName(seat.provider)} seats can only read them` : 'this meeting has no project folder'}. It will deliver the work in the room.`, { event: 'files' });
+    }
+    return this.track(m, () => this.turn(m, seat, extra ? 'assign' : 'floor', ctx, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
   }
 
   async retry(id, msgId) {
@@ -1302,8 +1458,11 @@ export class Engine {
     if (!seat || seat.status === 'thinking') return;
     msg.retried = true;
     seat.fails = 0;
+    const ctx = msg.retry.timedOut ? { ...msg.retry.ctx, slow: Math.min(3, (msg.retry.ctx?.slow || 0) + 1) } : msg.retry.ctx;
+    const task = m.tasks.find((t) => t.id === ctx?.task);
+    if (task) Object.assign(task, { status: 'open', why: null });
     this.changed(m);
-    return this.track(m, () => this.turn(m, seat, msg.retry.reason, msg.retry.ctx, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
+    return this.track(m, () => this.turn(m, seat, msg.retry.reason, ctx, { left: Number(m.settings.crossCap ?? 3), ep: this.ep(m) }));
   }
 
   patchMeeting(id, patch) {
@@ -1326,6 +1485,8 @@ export class Engine {
     }
     if (patch.ask?.id) { const a = m.asks.find((x) => x.id === patch.ask.id); if (a && patch.ask.open === false) { a.open = false; a.answeredAt = Date.now(); if (!m.asks.some((x) => x.open) && m.paused?.reason === 'ask') m.paused = null; } }
     if (patch.paused === null) m.paused = null;
+    if (patch.ruling) this.patchRuling(m, patch.ruling);
+    if (patch.dropTask) { const t = m.tasks.find((x) => x.id === patch.dropTask); if (t && t.status !== 'delivered') { t.status = 'dropped'; this.note(m, `${m.chair.name} dropped the work assigned to ${this.nameOf(m, t.seatId)}: “${short(t.text, 160)}”.`, { event: 'dropped' }); } }
     if (patch.nextItem) { this.advance(m, 'chair'); if (m.paused?.reason === 'drift') m.paused = null; }
     if (patch.stayItem && agendaNow(m)) {
       Object.assign(m.itemOn, { at: m.transcript.length, ts: Date.now(), warned: false });
@@ -1338,6 +1499,10 @@ export class Engine {
       const s = patch.settings;
       for (const k of ['floor', 'crossCap', 'maxWords', 'extraRules', 'voteThreshold']) if (k in s) m.settings[k] = s[k];
       if ('listCap' in s) m.settings.listCap = Math.max(0, Math.min(200, Math.round(Number(s.listCap) || 0)));
+      if ('testRun' in s && !!s.testRun !== !!m.settings.testRun) {
+        m.settings.testRun = !!s.testRun;
+        this.note(m, m.settings.testRun ? 'This meeting is now marked as a test run: its decisions and approvals are hypothetical.' : 'This meeting is no longer marked as a test run.', { event: 'testrun' });
+      }
       if ('geminiTrust' in s) m.settings.geminiTrust = !!s.geminiTrust;
       if ('autoRounds' in s) m.settings.autoRounds = Math.max(1, Math.min(MAX_AUTO_ROUNDS, Number(s.autoRounds) || 1));
       if ('timeBoxMin' in s) {
@@ -1355,6 +1520,15 @@ export class Engine {
     if (typeof patch.statusLine === 'string') m.statusLine = patch.statusLine;
     this.changed(m);
     return m;
+  }
+
+  /** The Rulings tab: record one, replace one (the old one stays in the record), or remove one that was not a ruling. */
+  patchRuling(m, { id, text, remove }) {
+    const old = id && m.rulings.find((r) => r.id === id);
+    if (remove) { if (old) { m.rulings = m.rulings.filter((r) => r !== old); this.note(m, `${m.chair.name} removed ruling ${old.n}: it no longer applies.`, { event: 'ruling' }); } return; }
+    if (!String(text || '').trim() || (id && !old)) return;
+    const r = addRuling(m, { text, ...(old ? { replaces: old.id, asks: old.asks } : {}) });
+    this.note(m, `Ruling ${r.n} from ${m.chair.name}${old ? `, replacing ruling ${old.n}` : ''}: ${short(r.text, 500)}`, { event: 'ruling' });
   }
 
   /**
@@ -1379,13 +1553,16 @@ export class Engine {
     const m = this.need(id);
     const seat = m.seats.find((s) => s.id === seatId);
     if (!seat) return m;
+    const built = !!seat.build;
     for (const k of ['muted', 'model', 'provider', 'instructions', 'voice', 'build', 'role', 'specialization']) if (k in patch) seat[k] = patch[k];
     if ('provider' in patch || patch.benched === false) {
       // a new app, or the chair bringing it back: a fresh start
       if (seat.status === 'error') seat.status = 'idle';
-      seat.fails = 0; seat.lastError = null;
+      seat.fails = 0; seat.lastError = null; seat.outOf = null;
       if (seat.benched) { seat.benched = null; this.note(m, `${seat.name} is back in the rotation${'provider' in patch ? ` on ${PROVIDERS[seat.provider]?.app || seat.provider}` : ''}.`); }
     }
+    // said in the room, so a press that did not do what the chair meant is easy to see
+    if ('build' in patch && !!seat.build !== built) this.note(m, !seat.build ? `${seat.name} can no longer change project files. It can still read them.` : canBuild(seat.provider) && m.workspace ? `${seat.name} can now create and change files in the project folder.` : `${seat.name} still cannot change files: ${m.workspace ? `${appName(seat.provider)} seats can only read them` : 'this meeting has no project folder'}.`, { event: 'files' });
     this.changed(m);
     return m;
   }
@@ -1411,7 +1588,7 @@ export class Engine {
    * handoff note: written by the old app when it can still answer, otherwise built from the record.
    * Checks run before anything starts, so a refusal comes back to the chair at once.
    */
-  switchApp(id, seatId, provider, model) {
+  switchApp(id, seatId, provider, model, { record = false } = {}) {
     const m = this.need(id);
     const seat = this.seatOrThrow(m, seatId);
     if (!PROVIDERS[provider]) throw Object.assign(new Error('Unknown app'), { status: 400 });
@@ -1422,7 +1599,7 @@ export class Engine {
     return this.track(m, async () => {
       let text = null, source = 'record';
       // ask the old app for its own note only if it has been answering; a failing app would just waste time
-      if (provider !== from && (seat.turns || 0) > 0 && !seat.benched && seat.status !== 'error') {
+      if (provider !== from && (seat.turns || 0) > 0 && !record && !seat.benched && !seat.outOf && seat.status !== 'error') {
         const r = await this.call(m, seat, `${context(m, seat)}\n\n${buildHandoffPrompt(m, seat, appName(provider))}`, { purpose: 'handoff' });
         if (r.ok) { text = parseTags(r.text).clean.slice(0, 4000); source = from; }
       }
@@ -1430,12 +1607,27 @@ export class Engine {
       seat.provider = provider;
       seat.model = model === undefined || provider !== from ? (model || '') : model;
       seat.handoff = { from, to: provider, text, source, ts: Date.now() };
-      seat.fails = 0; seat.lastError = null; seat.lastNorm = ''; seat.benched = null;
+      seat.fails = 0; seat.lastError = null; seat.lastNorm = ''; seat.benched = null; seat.outOf = null;
       if (seat.status === 'error') seat.status = 'idle';
       this.note(m, provider === from
         ? `${seat.name} now uses ${appName(provider)} with ${seat.model ? `the model ${seat.model}` : 'its default model'}.`
         : `${seat.name} moved from ${appName(from)} to ${appName(provider)}: same seat, same role. ${source === 'record' ? 'Its handoff note was built from the meeting record.' : `${appName(from)} wrote the handoff note it carries over.`}`, { event: 'switch' });
       return true;
+    });
+  }
+
+  /** Move every seat on one app to another, for an app that has run out. Their notes come from the record: the app cannot write them. */
+  moveSeats(id, from, to) {
+    const m = this.need(id);
+    if (!PROVIDERS[to] || !PROVIDERS[from] || from === to) throw Object.assign(new Error('Choose another app to move the seats to'), { status: 400 });
+    const seats = m.seats.filter((s) => !s.removed && s.provider === from);
+    const busy = seats.filter((s) => s.status === 'thinking'), free = seats.filter((s) => s.status !== 'thinking');
+    if (!free.length) throw Object.assign(new Error(busy.length ? `Every ${appName(from)} seat is in the middle of a turn. Wait or cancel them, then move them.` : `No seat is on ${appName(from)}`), { status: 409 });
+    return this.track(m, async () => {
+      for (const s of free) await this.switchApp(id, s.id, to, undefined, { record: true });
+      const lost = !canBuild(to) ? free.filter((s) => s.build).map((s) => s.name) : [];
+      this.note(m, `Moved ${free.length} seat${free.length === 1 ? '' : 's'} from ${appName(from)} to ${appName(to)}.${busy.length ? ` Still in the middle of a turn, so not moved: ${busy.map((s) => s.name).join(', ')}.` : ''}${lost.length ? ` ${appName(to)} cannot change files, so ${lost.join(', ')} can now only read them.` : ''} Press Retry on a turn that failed to run it on the new app.`, { event: 'switch' });
+      return free.length;
     });
   }
 
@@ -1550,7 +1742,7 @@ export class Engine {
         return;
       }
       if (vote.visibility === 'open') {
-        for (const b of vote.ballots) if (b.choice) this.post(m, { from: b.seatId, kind: 'ballot', text: `${b.reason}\n\n**Votes:** ${b.choice.map((i) => options[i]).join(' > ')}` });
+        for (const b of vote.ballots) if (!b.absent) this.post(m, { from: b.seatId, kind: 'ballot', text: `${b.reason}\n\n**Votes:** ${b.choice ? b.choice.map((i) => options[i]).join(' > ') : b.abstained ? 'abstained' : 'spoiled (no choice could be read)'}` });
       }
       vote.result = tally(vote);
       vote.status = 'closed';
@@ -1558,7 +1750,7 @@ export class Engine {
       vote.carried = r.leaders.length === 1 && r.cast > 0 && (!threshold || (vote.method === 'ranked' ? true : r.scores[r.leaders[0]] / r.cast >= threshold - 1e-9));
       vote.winner = vote.carried ? options[r.leaders[0]] : null;
       vote.absent = vote.ballots.filter((b) => b.absent).map((b) => b.seatId); // who took part is no secret, even when the votes are
-      if (vote.visibility === 'secret') vote.ballots = vote.ballots.map((b) => ({ choice: b.choice ? [] : null, ...(b.absent ? { absent: true } : {}) }));
+      if (vote.visibility === 'secret') vote.ballots = vote.ballots.map((b) => ({ choice: b.choice ? [] : null, ...(b.absent ? { absent: true } : {}), ...(b.abstained ? { abstained: true } : {}) }));
       if (vote.motionId) { const mo = m.motions.find((x) => x.id === vote.motionId); if (mo) mo.status = vote.carried && r.leaders[0] === 0 ? 'carried' : 'defeated'; }
       let text = resultText(vote);
       if (threshold) {
@@ -1597,9 +1789,10 @@ export class Engine {
       const { tags, clean } = parseTags(res.text);
       const v = tags.find((t) => t.type === 'VOTE');
       const b = { seatId: seat.id, choice: v ? parseBallot(v.value, vote) : null, reason: clean };
+      if (!b.choice && /\babstain|\bin reserve\b|\bwithhold/i.test(`${v?.value || ''} ${clean}`)) b.abstained = true;
       vote.ballots.push(b);
       Object.assign(r, { state: 'in', ms: Date.now() - r.since });
-      if (vote.visibility === 'roll') this.post(m, { from: seat.id, kind: 'ballot', text: `${clean}\n\n**Votes:** ${b.choice ? b.choice.map((i) => vote.options[i]).join(' > ') : 'spoiled'}` });
+      if (vote.visibility === 'roll') this.post(m, { from: seat.id, kind: 'ballot', text: `${clean}\n\n**Votes:** ${b.choice ? b.choice.map((i) => vote.options[i]).join(' > ') : b.abstained ? 'abstained' : 'spoiled (no choice could be read)'}` });
       else this.changed(m);
     };
     const running = new Set();
@@ -1671,6 +1864,7 @@ export class Engine {
   async adjourn(id) {
     const m = this.need(id);
     if (m.adjourning) return;
+    const missing = undelivered(m).filter((t) => t.status === 'missing');
     m.adjourning = Date.now();
     return this.track(m, async () => {
       this.epochs.set(m.id, this.ep(m) + 1);
@@ -1695,7 +1889,8 @@ export class Engine {
         let where, files = '';
         try { where = `Minutes written to ${this.store.writeMinutes(m, minutesMarkdown(m))}.`; } catch (e) { where = `The minutes could not be written (${e.message}). Use Minutes → Save to try again.`; }
         try { const x = this.filesDir(m) && await this.exportFiles(id); if (x) files = ` The full record (minutes, decisions, actions, pickup notes${x.deliveries ? ` and ${x.deliveries} deliver${x.deliveries === 1 ? 'y' : 'ies'}` : ''}) is in ${x.dir}.`; } catch (e) { files = ` The full record could not be saved: ${e.message}. Use Export files to try again.`; }
-        this.note(m, `Meeting adjourned. Pickup notes saved for ${got} of ${seats.length}. ${where}${files}`);
+        if (missing.length) this.note(m, `Adjourned with assigned work that never arrived: ${missing.map((t) => `${this.nameOf(m, t.seatId)}, “${short(t.text, 100)}” (${t.why || 'not delivered'})`).join('; ')}. It is listed in manifest.md.`, { event: 'missing' });
+        this.note(m, `Meeting adjourned${m.settings.testRun ? ' (a test run: its decisions are hypothetical)' : ''}. Pickup notes saved for ${got} of ${seats.length}. ${where}${files}`);
       } finally { m.adjourning = null; }
     });
   }

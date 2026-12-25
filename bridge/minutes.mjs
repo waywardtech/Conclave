@@ -6,7 +6,8 @@ import { resultText } from '../lib/protocol.js';
 const APP_LABEL = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', agy: 'Antigravity', demo: 'Demo' };
 const oneLine = (s = '') => String(s).replace(/\s*\n\s*/g, ' ').trim();
 
-export function minutesMarkdown(m) {
+/** `short` leaves the transcript out, for people: the full one is what lib/minutes.js can rebuild a meeting from. */
+export function minutesMarkdown(m, { short = false } = {}) {
   const name = (id) => (id === 'chair' ? m.chair.name : id === 'system' ? 'Clerk' : m.seats.find((s) => s.id === id)?.name || 'Unknown');
   const roleOf = (id) => (id === 'chair' ? m.chair.title : m.seats.find((s) => s.id === id)?.role || 'Participant');
   const when = new Date(m.createdAt).toLocaleString();
@@ -29,7 +30,7 @@ export function minutesMarkdown(m) {
     pages.forEach(({ p, n }) => L.push(`### ${n}. ${oneLine(p.title)}${p.id === m.page ? ' (on top)' : ''}`, '', p.text, ''));
   }
   const closed = m.votes.filter((v) => v.result);
-  if (closed.length) { L.push('## Decisions & votes'); closed.forEach((v) => L.push(`- ${oneLine(v.text || resultText(v))}`)); L.push(''); }
+  if (closed.length) { L.push('## Decisions & votes'); closed.forEach((v) => L.push(`- ${oneLine(v.text || resultText(v))}${m.settings.testRun ? ' (Test run: hypothetical.)' : ''}`)); L.push(''); }
   if (m.motions.length) { L.push('## Motions'); m.motions.forEach((o) => L.push(`- ${oneLine(o.text)} (${name(o.by)}, ${o.status})`)); L.push(''); }
   // an open item the chair set aside was never finished, so it is not ticked
   const item = (it) => `- [${it.done && !it.archivedOpen ? 'x' : ' '}] ${oneLine(it.text)}${it.archivedOpen ? ' (set aside)' : ''} (proposed by ${name(it.by)})`;
@@ -38,6 +39,7 @@ export function minutesMarkdown(m) {
   if (m.assets.length) { L.push('## Asset log'); m.assets.forEach((a) => L.push(`- ${oneLine(a.title)} (${name(a.from)}, ${a.words || 0} words)${a.versions?.length > 1 ? ` · version ${a.versions.length}` : ''}`)); L.push(''); }
   const picks = m.seats.filter((s) => s.pickup);
   if (picks.length) { L.push('## Participant pickup notes'); picks.forEach((s) => L.push(`### ${s.name}`, '', s.pickup, '')); }
+  if (short) { L.push('The full transcript is in transcript.md. Import that file to rebuild this meeting.', ''); return L.join('\n'); }
   L.push('## Transcript', '');
   for (const x of m.transcript) {
     if (x.private || x.kind === 'error') continue;

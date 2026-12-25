@@ -58,7 +58,29 @@ No</textarea></label>
       <h3 id="assignTitle">Assign work</h3>
       <p class="muted" id="assignHint" style="font-size:13px;margin:0"></p>
       <label>What should they deliver?<textarea name="work" rows="6" required placeholder="Describe the work, the format you want back, and anything it must include."></textarea></label>
+      <div class="row">
+        <label>Time limit (minutes)<input name="minutes" type="number" min="1" max="60" value="10"></label>
+      </div>
+      <label class="check wrap" id="assignBuildRow"><input type="checkbox" name="build">Let this seat create and change project files for this work</label>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Assign</button></menu>
+    </form>
+  </dialog>
+  <dialog id="endDlg">
+    <form method="dialog" class="dlg">
+      <h3>Adjourn the meeting?</h3>
+      <p style="margin:0">Queued turns stop. A seat in the middle of a turn finishes it, and its reply is marked. Then each seat writes a pickup note, and the minutes and every delivery are saved as files.</p>
+      <div id="endMissing"></div>
+      <menu><button value="cancel" formnovalidate>Keep meeting</button><button value="ok" class="danger" id="endOk">Adjourn</button></menu>
+    </form>
+  </dialog>
+  <dialog id="resumeDlg">
+    <form method="dialog" class="dlg">
+      <h3>Resume the meeting</h3>
+      <p class="muted" style="font-size:13px;margin:0">Choose who takes part. The others stay in the room, muted, and you can unmute them at any time.</p>
+      <div class="row" style="justify-content:flex-start"><button type="button" class="small" id="resumeAll" style="flex:none">Choose all</button><button type="button" class="small" id="resumeNone" style="flex:none">Choose none</button></div>
+      <div id="resumeSeats" class="seatpick"></div>
+      <label class="check wrap"><input type="checkbox" name="rollcall" checked>Start with a roll call (one short turn for each seat you chose)</label>
+      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="resumeOk">Resume</button></menu>
     </form>
   </dialog>
   <dialog id="seatDlg">
@@ -95,6 +117,7 @@ No</textarea></label>
       </div>
       <label>Rounds before checking in with you (1 to 20)<input name="autoRounds" type="number" min="1" max="20"></label>
       <p class="muted" style="font-size:13px;margin:0">After you speak to the room, it keeps working for this many rounds, then pauses and tells you why. It pauses sooner when a seat needs your decision or everyone passes.</p>
+      <label class="check wrap"><input type="checkbox" name="testRun">Test run: mark every decision and approval as hypothetical</label>
       <label>Working list limit (0 = automatic, grows with the room)<input name="listCap" type="number" min="0" max="200"></label>
       <label class="check" id="setTrustRow"><input type="checkbox" name="geminiTrust">Let Gemini CLI trust the project folder (this folder only, only during its turns)</label>
       <label>Extra rules (one per line)<textarea name="extraRules" rows="3"></textarea></label>

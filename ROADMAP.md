@@ -2,6 +2,29 @@
 
 Plans, not promises. Each item ships only with tests and an honest entry in [TESTING.md](TESTING.md).
 
+## Next release: 2.3.2 (built, not yet published)
+
+From two full production runs with 18 seats, checked against the meeting record and the code.
+
+- **Keep going when an app fails.** Say when an app is out of credits or over a limit, and move all its seats to
+  another app in one action. Pause a meeting, and resume it with only the seats needed. A retry after a
+  timeout gets more time and is asked to work in parts.
+- **Files you can trust.** Show what each seat can do with files, and record every change to it. Tell seats
+  where each saved delivery is. Log a delivery once, split a message that holds several, and list the current
+  version of each in a manifest. The folder check cleans up after itself.
+- **Decisions that hold.** Number the chair's rulings, give them to every seat on every turn, and answer a
+  repeated question from them. Label decisions made in a test run as hypothetical. Do not adjourn over assigned
+  work that never arrived unless the chair says so.
+- **Small fixes** to pasted text, spoiled ballots, busy seats, copied rules, minutes and the agenda.
+
+## After that: 2.4.0
+
+- **Export to Google Docs.** Needs a Google sign-in, and a decision on the rule that meeting data goes only to
+  each seat's own AI app.
+- **A consistency check before a lock,** comparing dates, props and names across deliveries.
+- **Adopted amendments as tracked conditions,** each with an owner and a status.
+- **Carry-over between meetings:** rulings and approved deliveries go into the next meeting as labelled inputs.
+
 ## Now: validation (2.1.x)
 
 - Record a signed-in Gemini CLI meeting, with an account Google still accepts there, and fix anything the live

@@ -6,6 +6,7 @@
 //   AUTHTEST in the chair's last line -> each app fails the way it does when it is not signed in
 //   CONNECTORTEST in the chair's last line -> Codex exits 1 after repeating the prompt and logging a connector's sign-in error
 //   MEMORYTEST in the chair's last line -> the app fails the way Antigravity CLI does when the PC is out of memory
+//   SPENTTEST in the chair's last line -> Codex is out of credits, and Claude Code is at its session limit
 //   LONGTEST in the chair's last line -> a long reply (tests facilitator summaries)
 //   SLOWTEST in the chair's last line -> every app takes 4 seconds (tests Stop)
 //   DELIVERTEST <title> in work assigned to one seat -> the piece, in full; HANGTEST there hangs Gemini
@@ -13,6 +14,7 @@
 // every app reject newer flags (tests the fallback to long-standing ones).
 // FAKE_STATE=<folder> sets an app's state while tests run, by the files in that folder:
 //   <kind>.signedout   the app answers every call the way it does when nobody has signed in
+//   <kind>.spent       the same failures as SPENTTEST, on every call
 //   <kind>.retired     Gemini CLI refuses a personal account, as Google now does
 //   <kind>.badsandbox  holds part of a path: in a folder with that path, Codex's sandbox fails and Codex carries
 //                      on regardless, as it does on Google Drive for desktop; the others say they cannot open files
@@ -71,6 +73,12 @@ process.stdin.on('end', async () => {
     process.exit(1);
   }
   if (/MEMORYTEST/.test(lastChair)) { console.error('fatal error: runtime: cannot allocate memory'); process.exit(2); }
+  if (/SPENTTEST/.test(lastChair) || state('spent')) {
+    // captured from Codex CLI 0.179.0 and Claude Code 2.1.302 on 22 December 2026
+    if (kind === 'claude') process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: "You've hit your session limit · resets 8:40pm (America/Denver)" }));
+    else console.error('ERROR: Your workspace is out of credits. Ask your workspace owner to refill in order to continue.');
+    process.exit(1);
+  }
   if (/AUTHTEST/.test(lastChair)) {
     // captured from the real apps when they are not signed in
     if (kind === 'claude') { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })); process.exit(1); }
