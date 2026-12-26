@@ -47,7 +47,7 @@ process.stdin.on('end', async () => {
     if (bad) { process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'ERROR', response: '', error: bad } }) + '\n'); console.error(`error: ${bad}`); process.exit(1); }
     prompt = msg.message.content;
   }
-  if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ kind, args, cwd: process.cwd(), prompt }) + '\n');
+  if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ pid: process.pid, kind, args, cwd: process.cwd(), prompt }) + '\n');
   if (state('signedout')) {
     if (kind === 'claude') { process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in · Please run /login' })); process.exit(1); }
     console.error('ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header'); process.exit(1);

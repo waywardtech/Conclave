@@ -2,6 +2,7 @@
 // port, then drives the room in Chromium. Usage: node bridge/test/run.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { browserOptions, fakeBin } from './fixtures.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,10 +20,7 @@ const LOG = path.join(tmp, 'calls.jsonl');
 // ---- fake apps
 const bins = {};
 for (const kind of ['claude', 'codex', 'gemini', 'agy']) {
-  const f = path.join(tmp, `fake-${kind}`);
-  fs.writeFileSync(f, `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${path.join(here, 'fake-ai.mjs')}" "$@"\n`);
-  fs.chmodSync(f, 0o755);
-  bins[kind] = f;
+  bins[kind] = fakeBin(tmp, kind);
 }
 const cfgFile = path.join(tmp, 'config.json');
 fs.writeFileSync(cfgFile, JSON.stringify({ timeoutSec: 30, providers: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, { bin: v }])) }));
@@ -73,7 +71,7 @@ server.stderr.on('data', (d) => { serverOut += d; });
 for (let i = 0; i < 50 && !serverOut.includes(' is running: '); i++) await sleep(100);
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const browser = await chromium.launch();
+const browser = await chromium.launch(browserOptions);
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

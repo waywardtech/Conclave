@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import http from 'node:http';
+import { browserOptions, fakeBin } from './fixtures.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,10 +20,7 @@ const LAN = 'conclave.local';
 
 const bins = {};
 for (const kind of ['claude', 'codex', 'gemini']) {
-  const f = path.join(tmp, `fake-${kind}`);
-  fs.writeFileSync(f, `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${path.join(here, 'fake-ai.mjs')}" "$@"\n`);
-  fs.chmodSync(f, 0o755);
-  bins[kind] = f;
+  bins[kind] = fakeBin(tmp, kind);
 }
 const cfgFile = path.join(tmp, 'config.json');
 fs.writeFileSync(cfgFile, JSON.stringify({ timeoutSec: 30, providers: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, { bin: v }])) }));
@@ -45,7 +43,7 @@ const raw = (pathname, { host = `${LAN}:${RPORT}`, method = 'GET', cookie, heade
 });
 
 const pw = createRequire(import.meta.url)('playwright');
-const browser = await pw.chromium.launch({ args: [`--host-resolver-rules=MAP ${LAN} 127.0.0.1`] });
+const browser = await pw.chromium.launch({ ...browserOptions, args: [`--host-resolver-rules=MAP ${LAN} 127.0.0.1`] });
 const pageErrors = [];
 
 async function layoutChecks(page, label) {
