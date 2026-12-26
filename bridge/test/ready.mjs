@@ -4,6 +4,7 @@
 // cleared, and adjourning leaves the whole record. Fake claude/codex/gemini apps; no accounts needed.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { browserOptions, fakeBin } from './fixtures.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,10 +25,7 @@ fs.mkdirSync(STATE);
 
 const bins = {};
 for (const kind of ['claude', 'codex', 'gemini']) {
-  const f = path.join(tmp, `fake-${kind}`);
-  fs.writeFileSync(f, `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${path.join(here, 'fake-ai.mjs')}" "$@"\n`);
-  fs.chmodSync(f, 0o755);
-  bins[kind] = f;
+  bins[kind] = fakeBin(tmp, kind);
 }
 const cfgFile = path.join(tmp, 'config.json');
 fs.writeFileSync(cfgFile, JSON.stringify({ timeoutSec: 30, buildTimeoutSec: 60, providers: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, { bin: v }])) }));
@@ -80,7 +78,7 @@ const meeting = (id, ok) => waitFor(async () => { const m = await api(`meetings/
 const files = (dir, base = dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name)).split(path.sep).join('/')])) : []).sort();
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const browser = await chromium.launch();
+const browser = await chromium.launch(browserOptions);
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const pageErrors = [], dialogs = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -275,6 +273,8 @@ try {
   const refusal = await fetch(`${BASE}/api/meetings/${id}/adjourn`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-conclave': '1' }, body: '{}' });
   check('a meeting with assigned work still missing does not adjourn unasked', refusal.status === 409 && /not arrived/.test((await refusal.json()).error) && (await api(`meetings/${id}`)).status === 'open');
   await page.click('.tab[data-tab="work"]');
+  // Cancellation is acknowledged by the API before its update reaches the page.
+  await page.waitForSelector('#pane [data-reassign]', { timeout: 10000 });
   check('the Work tab shows what never arrived, and why', /Assigned:\s*HANGTEST keep thinking/.test(await text('#pane')) && /not delivered/.test(await text('#pane')) && !!(await page.$('#pane [data-reassign]')), (await text('#pane')).replace(/\n/g, ' ').slice(0, 400));
   await page.click('#endBtn');
   const ending = await text('#endDlg');

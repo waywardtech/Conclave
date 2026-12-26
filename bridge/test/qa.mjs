@@ -4,6 +4,7 @@
 // what you are selecting or typing. Fake claude/codex/gemini apps; no accounts needed.
 import { spawn, spawnSync, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { browserOptions, fakeBin } from './fixtures.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,10 +21,7 @@ const hasGit = spawnSync('git', ['--version']).status === 0;
 
 const bins = {};
 for (const kind of ['claude', 'codex', 'gemini']) {
-  const f = path.join(tmp, `fake-${kind}`);
-  fs.writeFileSync(f, `#!/bin/sh\nFAKE_KIND=${kind} exec "${process.execPath}" "${path.join(here, 'fake-ai.mjs')}" "$@"\n`);
-  fs.chmodSync(f, 0o755);
-  bins[kind] = f;
+  bins[kind] = fakeBin(tmp, kind);
 }
 const providers = Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, { bin: v }]));
 
@@ -35,7 +33,11 @@ function startServer(name, extraEnv = {}) {
   const cfg = path.join(tmp, `${name}-config.json`);
   fs.writeFileSync(cfg, JSON.stringify({ timeoutSec: 30, buildTimeoutSec: 60, providers }));
   const env = { ...process.env, CONCLAVE_CONFIG: cfg, CONCLAVE_DATA: path.join(tmp, `${name}-data`), CONCLAVE_PORT: String(port), FAKE_LOG: LOG, CONCLAVE_TICK_MS: '400', ...extraEnv };
-  const proc = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const simulateClose = name === 'c' && process.platform === 'win32';
+  const entry = simulateClose ? path.join(here, 'windows-close.mjs') : path.join(here, '..', 'server.mjs');
+  const proc = spawn(process.execPath, [entry], {
+    env, stdio: simulateClose ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+  });
   const srv = { port, base: `http://localhost:${port}`, proc, out: '', cfg, env, data: env.CONCLAVE_DATA, logDir: path.join(tmp, 'logs') };
   proc.stdout.on('data', (d) => { srv.out += d; });
   proc.stderr.on('data', (d) => { srv.out += d; });
@@ -226,7 +228,7 @@ check('the others still answer', b3.transcript.filter((x) => x.kind === 'msg' &&
 
 // ---------------------------------------------------------------- the room in a browser
 const { chromium } = createRequire(import.meta.url)('playwright');
-const browser = await chromium.launch();
+const browser = await chromium.launch(browserOptions);
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -378,12 +380,19 @@ const capi = apiOf(C);
 const cm = await capi('meetings', { styleId: 'roundtable', title: 'Shutdown test', chair: { name: 'Dan' }, seats: [{ provider: 'gemini', name: 'Hang' }] });
 await feedHas(capi, cm.id, /1 of 1 present/);
 await capi(`meetings/${cm.id}/say`, { text: 'HANGTEST stay forever' });
-await sleep(1500);
-const running = () => spawnSync('pgrep', ['-f', 'fake-ai.mjs'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).length;
-const n0 = running();
-C.proc.kill('SIGHUP'); // what Windows sends when the console window is closed
-await sleep(2500);
-check('closing Edge Conclave Studio stops the AI apps it was running', n0 >= 1 && running() === 0, `${n0} before, ${running()} after`);
+// Observe only the child launched by this meeting, including when other suites run.
+const hungCall = await waitFor(() => calls().find(c => c.prompt.includes('HANGTEST stay forever')), 10000);
+function alive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+}
+const started = alive(hungCall?.pid);
+if (process.platform === 'win32') C.proc.send('close');
+else C.proc.kill('SIGHUP');
+const treeStopped = await waitFor(() => C.proc.exitCode === 0 && !alive(hungCall?.pid), 10000);
+check('closing Edge Conclave Studio stops the AI apps it was running', started && treeStopped);
+if (!treeStopped) C.proc.kill();
 check('closing Edge Conclave Studio saves the meeting first', JSON.parse(fs.readFileSync(path.join(C.data, 'meetings', `${cm.id}.json`), 'utf8')).transcript.some((x) => /HANGTEST/.test(x.text)));
 
 B.proc.kill('SIGTERM');
