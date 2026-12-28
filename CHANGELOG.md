@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.3 (not yet released): one live copy, and no silent changes
+## 2.3.3 (28 December 2026): one live copy, and no silent changes
 
 From a third production run with 10 seats, checked against the saved meeting, the files and the diagnostics log.
 
@@ -27,7 +27,7 @@ From a third production run with 10 seats, checked against the saved meeting, th
 - **The agenda asks before it moves** when someone else has just moved it, or when assigned work is still open.
 - Rulings are shown whole. When the meeting adjourns, seats are asked to close the actions they have finished.
 
-## 2.3.2 (not yet released): meetings that keep going, and decisions that hold
+## 2.3.2 (not published on its own, included in 2.3.3): meetings that keep going, and decisions that hold
 
 From two more production runs with 18 seats, checked against the saved meeting and the diagnostics log.
 

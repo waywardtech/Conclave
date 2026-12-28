@@ -2,7 +2,7 @@
 
 Plans, not promises. Each item ships only with tests and an honest entry in [TESTING.md](TESTING.md).
 
-## Next release: 2.3.3 (built, not yet published)
+## Latest release: 2.3.3 (28 December 2026)
 
 From the third production run: 10 seats on 2.3.2, a 73-entry test log and a 12-item handoff, checked against the
 saved meeting, the diagnostics log and the code. In this order:
@@ -22,7 +22,7 @@ saved meeting, the diagnostics log and the code. In this order:
 Left for 2.4.0: the consistency check across files (named facts need more than word matching to be worth trusting)
 and Google Docs export (it needs the maintainer's decision about sending meeting data to Google).
 
-## Before that: 2.3.2 (built, not yet published)
+## Before that: 2.3.2 (not published on its own, included in 2.3.3)
 
 From two full production runs with 18 seats, checked against the meeting record and the code.
 
@@ -37,7 +37,7 @@ From two full production runs with 18 seats, checked against the meeting record 
   work that never arrived unless the chair says so.
 - **Small fixes** to pasted text, spoiled ballots, busy seats, copied rules, minutes and the agenda.
 
-## After that: 2.4.0
+## Next release: 2.4.0
 
 - **Export to Google Docs.** Needs a Google sign-in, and a decision on the rule that meeting data goes only to
   each seat's own AI app.
